@@ -20,6 +20,22 @@
                     <p class="text-xs text-gray-500 italic">{{ t('shelf_no_slots') }}</p>
                 {% endif %}
             </div>
+            {% if enable_screenshot_upload and sub.backpack_urls %}
+            <div class="mb-4 pb-4 border-b border-kvk-gray-700">
+                <span class="block text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">
+                    {{ t('shelf_screenshots_title', count=sub.backpack_urls|length) }}
+                </span>
+                <div class="flex flex-wrap gap-2">
+                    {% for img_url in sub.backpack_urls %}
+                        <a href="{{ img_url }}" target="_blank" rel="noopener noreferrer"
+                           class="block w-24 h-24 rounded-lg overflow-hidden border border-kvk-gray-700 hover:border-kvk-gold transition-colors bg-kvk-gray-900"
+                           title="{{ t('admin_view_screenshot') }} #{{ loop.index }}">
+                            <img src="{{ img_url }}" alt="Backpack Screenshot {{ loop.index }}" class="w-full h-full object-cover">
+                        </a>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
             <h4 class="text-sm font-bold text-kvk-gold mb-3 uppercase tracking-wider">
                 {{ t('shelf_override_title', player=sub.player_name) }}
             </h4>

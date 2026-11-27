@@ -117,6 +117,46 @@ def validate_safe_url(url: str | None) -> str | None:
     return None
 
 
+def parse_backpack_urls(raw: Any) -> list[str]:
+    """Parse single URL string or JSON array of URLs into a validated list of safe URLs."""
+    if not raw:
+        return []
+    candidates: list[Any]
+    if isinstance(raw, list):
+        candidates = raw
+    elif isinstance(raw, str):
+        stripped = raw.strip()
+        if not stripped:
+            return []
+        if stripped.startswith("["):
+            try:
+                parsed = json.loads(stripped)
+                candidates = parsed if isinstance(parsed, list) else []
+            except (json.JSONDecodeError, TypeError):
+                candidates = []
+        else:
+            candidates = [stripped]
+    else:
+        return []
+
+    urls: list[str] = []
+    for item in candidates:
+        safe = validate_safe_url(item)
+        if safe and safe not in urls:
+            urls.append(safe)
+    return urls
+
+
+def serialize_backpack_urls(urls: list[str]) -> str | None:
+    """Serialize validated screenshot URLs (plain string for 1 image, JSON array for 2+)."""
+    clean_urls = parse_backpack_urls(urls)
+    if not clean_urls:
+        return None
+    if len(clean_urls) == 1:
+        return clean_urls[0]
+    return json.dumps(clean_urls)
+
+
 def format_minutes(total_minutes: int) -> str:
     """Format total minutes into human-readable duration strings (e.g. 1d 2h 5m)."""
     if not total_minutes:

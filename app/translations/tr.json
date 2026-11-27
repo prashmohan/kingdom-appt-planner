@@ -128,8 +128,9 @@
     "player_form_name_placeholder": "Örn: KingArthur",
     "player_form_alliance_label": "İttifak",
     "player_form_alliance_placeholder": "Örn: TUR",
-    "player_form_screenshot_label": "Çanta Ekran Görüntüsü (İsteğe Bağlı)",
-    "player_form_screenshot_help": "Kaynaklarınızı doğrulamaya yardımcı olmak için çantanızın ekran görüntüsünü yükleyin.",
+    "player_form_screenshot_label": "Çanta Ekran Görüntüleri (İsteğe Bağlı)",
+    "player_form_screenshot_help": "Kaynaklarınızı doğrulamaya yardımcı olmak için en fazla 5 çanta ekran görüntüsü yükleyebilirsiniz.",
+    "player_form_screenshot_max_err": "Tek seferde en fazla {max} ekran görüntüsü yükleyebilirsiniz.",
     "player_form_slot_demand": "Saat Yoğunluğu:",
     "player_form_demand_low": "Düşük (0-10)",
     "player_form_demand_low_title": "0 ila 10 başvuru (yüksek atanma şansı)",
@@ -220,6 +221,7 @@
     "drawer_confirm_replace": "Bu saat zaten {current} adlı oyuncuya atanmış. {player} ile değiştirilsin mi?",
 
     "shelf_requested_slots": "İstenen Saat Dilimleri ({count})",
+    "shelf_screenshots_title": "Çanta Ekran Görüntüleri ({count})",
     "shelf_no_slots": "Saat dilimi seçilmedi.",
     "shelf_override_title": "Kaynakları Düzenle: {player}",
 

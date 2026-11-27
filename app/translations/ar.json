@@ -128,8 +128,9 @@
     "player_form_name_placeholder": "مثال: KingArthur",
     "player_form_alliance_label": "التحالف",
     "player_form_alliance_placeholder": "مثال: KVK",
-    "player_form_screenshot_label": "لقطة شاشة للحقيبة (اختياري)",
-    "player_form_screenshot_help": "ارفع صورة لحقيبة الموارد الخاصة بك للمساعدة في التحقق من مواردك.",
+    "player_form_screenshot_label": "لقطات شاشة للحقيبة (اختياري)",
+    "player_form_screenshot_help": "ارفع حتى 5 صور لحقيبة الموارد الخاصة بك للمساعدة في التحقق من مواردك.",
+    "player_form_screenshot_max_err": "يمكنك رفع ما يصل إلى {max} لقطات شاشة في المرة الواحدة.",
     "player_form_slot_demand": "الطلب على الفترة:",
     "player_form_demand_low": "منخفض (0-10)",
     "player_form_demand_low_title": "0 إلى 10 متقدمين (فرصة ممتازة للحصول على موعد)",
@@ -220,6 +221,7 @@
     "drawer_confirm_replace": "هذه الفترة مخصصة بالفعل للاعب {current}. هل تريد استبداله بـ {player}؟",
 
     "shelf_requested_slots": "الفترات الزمنية المطلوبة ({count})",
+    "shelf_screenshots_title": "لقطات شاشة الحقيبة ({count})",
     "shelf_no_slots": "لم يتم اختيار فترات زمنية.",
     "shelf_override_title": "تعديل الموارد: {player}",
 

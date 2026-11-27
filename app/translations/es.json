@@ -128,8 +128,9 @@
     "player_form_name_placeholder": "p. ej. KingArthur",
     "player_form_alliance_label": "Alianza",
     "player_form_alliance_placeholder": "p. ej. KVK",
-    "player_form_screenshot_label": "Captura de Mochila (Opcional)",
-    "player_form_screenshot_help": "Sube una captura de pantalla de tu mochila para ayudar a verificar tus recursos.",
+    "player_form_screenshot_label": "Capturas de Mochila (Opcional)",
+    "player_form_screenshot_help": "Sube hasta 5 capturas de pantalla de tu mochila para ayudar a verificar tus recursos.",
+    "player_form_screenshot_max_err": "Puedes subir hasta {max} capturas de pantalla a la vez.",
     "player_form_slot_demand": "Demanda de turnos:",
     "player_form_demand_low": "Baja (0-10)",
     "player_form_demand_low_title": "0 a 10 solicitantes (alta probabilidad de asignación)",
@@ -220,6 +221,7 @@
     "drawer_confirm_replace": "Este turno ya está asignado a {current}. ¿Reemplazar con {player}?",
 
     "shelf_requested_slots": "Horarios Solicitados ({count})",
+    "shelf_screenshots_title": "Capturas de Mochila ({count})",
     "shelf_no_slots": "No se seleccionaron horarios.",
     "shelf_override_title": "Modificar Recursos: {player}",
 

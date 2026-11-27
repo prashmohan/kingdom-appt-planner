@@ -29,7 +29,12 @@ from ..services import (
     delete_player_submissions_and_assignments,
     get_event_by_uid,
 )
-from ..utils import parse_json_list, parse_resource_int, validate_safe_url
+from ..utils import (
+    parse_json_list,
+    parse_resource_int,
+    serialize_backpack_urls,
+    validate_safe_url,
+)
 
 public_bp = Blueprint("public", __name__)
 audit_logger = logging.getLogger("audit")
@@ -209,41 +214,68 @@ def submit(event_uid):
         f"SUBMISSION: Player {player_name} ({player_id}) submitted resources for event {event_uid}"
     )
 
-    # Handle backpack screenshot upload
+    # Handle backpack screenshot upload (supports single or multiple selected images)
     backpack_url = None
     if Config.ENABLE_SCREENSHOT_UPLOAD and "backpack_screenshot" in request.files:
-        file = request.files["backpack_screenshot"]
-        if file and file.filename:
-            # Validate file extension
-            allowed_extensions = {"png", "jpg", "jpeg", "gif"}
-            extension = file.filename.rsplit(".", 1)[-1].lower()
-            if extension not in allowed_extensions:
-                return "Invalid file type. Only images are allowed.", 400
-
-            # Validate image header / magic bytes
-            header = file.read(16)
-            file.seek(0)
-            is_png = header.startswith(b"\x89PNG\r\n\x1a\n")
-            is_jpeg = header.startswith(b"\xff\xd8\xff")
-            is_gif = header.startswith((b"GIF87a", b"GIF89a"))
-            if not (is_png or is_jpeg or is_gif):
+        uploaded_files = [
+            f for f in request.files.getlist("backpack_screenshot") if f and f.filename
+        ]
+        if uploaded_files:
+            max_count = getattr(Config, "MAX_SCREENSHOT_COUNT", 5)
+            max_file_size = getattr(Config, "MAX_SCREENSHOT_FILE_SIZE", 5 * 1024 * 1024)
+            if len(uploaded_files) > max_count:
                 return (
-                    "Invalid image content. Only PNG, JPEG, and GIF images are allowed.",
+                    f"Too many screenshots. Maximum {max_count} images allowed.",
                     400,
                 )
 
-            # Create upload directory if it doesn't exist
+            allowed_extensions = {"png", "jpg", "jpeg", "gif", "webp"}
+
+            # Validate every file before writing any to disk
+            for file in uploaded_files:
+                if "." not in file.filename:
+                    return "Invalid file type. Only images are allowed.", 400
+                extension = file.filename.rsplit(".", 1)[-1].lower()
+                if extension not in allowed_extensions:
+                    return "Invalid file type. Only images are allowed.", 400
+
+                file.seek(0, os.SEEK_END)
+                file_size = file.tell()
+                file.seek(0)
+                if file_size > max_file_size:
+                    return (
+                        "Image file is too large. Maximum 5MB per screenshot.",
+                        400,
+                    )
+
+                header = file.read(16)
+                file.seek(0)
+                is_png = header.startswith(b"\x89PNG\r\n\x1a\n")
+                is_jpeg = header.startswith(b"\xff\xd8\xff")
+                is_gif = header.startswith((b"GIF87a", b"GIF89a"))
+                is_webp = header.startswith(b"RIFF") and header[8:12] == b"WEBP"
+                if not (is_png or is_jpeg or is_gif or is_webp):
+                    return (
+                        "Invalid image content. Only PNG, JPEG, GIF, and WEBP images are allowed.",
+                        400,
+                    )
+
             upload_dir = os.path.join(current_app.static_folder, "uploads")
             os.makedirs(upload_dir, exist_ok=True)
 
-            # Generate unique filename: event_uid + player_id + timestamp + original filename
-            filename = secure_filename(
-                f"{event_uid}_{player_id}_{int(time.time())}_{file.filename}"
-            )
-            file.save(os.path.join(upload_dir, filename))
-            backpack_url = validate_safe_url(
-                url_for("static", filename=f"uploads/{filename}")
-            )
+            saved_urls: list[str] = []
+            ts = int(time.time())
+            for idx, file in enumerate(uploaded_files):
+                filename = secure_filename(
+                    f"{event_uid}_{player_id}_{ts}_{idx}_{file.filename}"
+                )
+                file.save(os.path.join(upload_dir, filename))
+                safe_url = validate_safe_url(
+                    url_for("static", filename=f"uploads/{filename}")
+                )
+                if safe_url:
+                    saved_urls.append(safe_url)
+            backpack_url = serialize_backpack_urls(saved_urls)
 
     # Insert or update only the days submitted in this form, preserving previously submitted days.
     avatar_url = validate_safe_url(request.form.get("avatar_url"))

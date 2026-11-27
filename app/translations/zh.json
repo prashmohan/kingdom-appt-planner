@@ -128,8 +128,9 @@
     "player_form_name_placeholder": "例如：KingArthur",
     "player_form_alliance_label": "联盟简称",
     "player_form_alliance_placeholder": "例如：KVK",
-    "player_form_screenshot_label": "背包截图（可选）",
-    "player_form_screenshot_help": "上传您的背包截图以协助核实资源数量。",
+    "player_form_screenshot_label": "背包截图（可选，可多选）",
+    "player_form_screenshot_help": "最多可上传 5 张背包截图，以协助核实资源数量。",
+    "player_form_screenshot_max_err": "一次最多只能上传 {max} 张截图。",
     "player_form_slot_demand": "时段热度：",
     "player_form_demand_low": "空闲 (0-10)",
     "player_form_demand_low_title": "0 至 10 人申请（极易分配成功）",
@@ -220,6 +221,7 @@
     "drawer_confirm_replace": "此时段已分配给 {current}。确定替换为 {player} 吗？",
 
     "shelf_requested_slots": "已勾选时段 ({count})",
+    "shelf_screenshots_title": "背包截图 ({count})",
     "shelf_no_slots": "未勾选任何时段。",
     "shelf_override_title": "修改资源数据：{player}",
 

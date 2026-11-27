@@ -128,8 +128,9 @@
     "player_form_name_placeholder": "예: KingArthur",
     "player_form_alliance_label": "소속 연맹",
     "player_form_alliance_placeholder": "예: KOR",
-    "player_form_screenshot_label": "가방 스크린샷 (선택 사항)",
-    "player_form_screenshot_help": "보유 자원 확인을 위해 가방 스크린샷을 업로드해 주세요.",
+    "player_form_screenshot_label": "가방 스크린샷 (선택 사항, 다중 선택 가능)",
+    "player_form_screenshot_help": "보유 자원 확인을 위해 가방 스크린샷을 최대 5장까지 업로드할 수 있습니다.",
+    "player_form_screenshot_max_err": "한 번에 최대 {max}장의 스크린샷만 업로드할 수 있습니다.",
     "player_form_slot_demand": "시간대별 경쟁률:",
     "player_form_demand_low": "원활 (0-10)",
     "player_form_demand_low_title": "신청자 0~10명 (배정 확률 높음)",
@@ -220,6 +221,7 @@
     "drawer_confirm_replace": "이 시간대는 이미 {current}님에게 배정되어 있습니다. {player}님으로 변경하시겠습니까?",
 
     "shelf_requested_slots": "희망 시간대 ({count})",
+    "shelf_screenshots_title": "가방 스크린샷 ({count})",
     "shelf_no_slots": "선택된 시간대가 없습니다.",
     "shelf_override_title": "자원 수정: {player}",
 

@@ -128,8 +128,9 @@
     "player_form_name_placeholder": "e.g. KingArthur",
     "player_form_alliance_label": "Alliance",
     "player_form_alliance_placeholder": "e.g. KVK",
-    "player_form_screenshot_label": "Backpack Screenshot (Optional)",
-    "player_form_screenshot_help": "Upload a screenshot of your backpack to help verify your resources.",
+    "player_form_screenshot_label": "Backpack Screenshots (Optional)",
+    "player_form_screenshot_help": "Upload up to 5 screenshots of your backpack to help verify your resources.",
+    "player_form_screenshot_max_err": "You can upload up to {max} screenshots at a time.",
     "player_form_slot_demand": "Slot Demand:",
     "player_form_demand_low": "Low (0-10)",
     "player_form_demand_low_title": "0 to 10 applicants (great chance of assignment)",
@@ -220,6 +221,7 @@
     "drawer_confirm_replace": "This slot is already assigned to {current}. Replace with {player}?",
 
     "shelf_requested_slots": "Requested Timeslots ({count})",
+    "shelf_screenshots_title": "Backpack Screenshots ({count})",
     "shelf_no_slots": "No timeslots selected.",
     "shelf_override_title": "Override Resources: {player}",
 

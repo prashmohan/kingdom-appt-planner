@@ -168,8 +168,8 @@
                 {% if enable_screenshot_upload %}
                 <div class="mt-6 border-t border-kvk-gray-700 pt-6">
                     <label for="backpack_screenshot" class="block text-sm font-medium text-gray-300 mb-2">{{ t('player_form_screenshot_label') }}</label>
-                    <div class="flex items-center gap-4">
-                        <input type="file" name="backpack_screenshot" id="backpack_screenshot" accept="image/*" class="block w-full text-sm text-gray-400
+                    <div class="flex flex-col sm:flex-row sm:items-center gap-4">
+                        <input type="file" name="backpack_screenshot" id="backpack_screenshot" accept="image/*" multiple class="block w-full text-sm text-gray-400
                             file:mr-4 file:py-2 file:px-4
                             file:rounded-md file:border-0
                             file:text-sm file:font-semibold
@@ -177,6 +177,7 @@
                             hover:file:bg-kvk-gray-600 transition">
                         <p class="text-xs text-gray-500 italic">{{ t('player_form_screenshot_help') }}</p>
                     </div>
+                    <div id="screenshot-preview-list" class="mt-3 flex flex-wrap gap-2 hidden"></div>
                 </div>
                 {% endif %}
             </div>
@@ -388,7 +389,8 @@
             dayTraining: {{ t('day_training')|tojson }},
             dayResearch: {{ t('day_research')|tojson }},
             applicantsWord: {{ t('player_form_applicants_word')|tojson }},
-            demandWord: {{ t('player_form_demand_word')|tojson }}
+            demandWord: {{ t('player_form_demand_word')|tojson }},
+            screenshotMaxErr: {{ t('player_form_screenshot_max_err', max=5)|tojson }}
         };
 
         function setTimezoneMode(mode) {
@@ -734,6 +736,85 @@
 
             idInput.addEventListener('blur', fetchPlayerDetails);
             idInput.addEventListener('change', fetchPlayerDetails);
+
+            // Multi-Screenshot Selection & Preview Management
+            const screenshotInput = document.getElementById('backpack_screenshot');
+            const previewList = document.getElementById('screenshot-preview-list');
+            const MAX_SCREENSHOTS = 5;
+            let selectedScreenshots = [];
+
+            function syncScreenshotInput() {
+                if (!screenshotInput || typeof DataTransfer === 'undefined') return;
+                const dt = new DataTransfer();
+                selectedScreenshots.forEach(file => dt.items.add(file));
+                screenshotInput.files = dt.files;
+            }
+
+            function renderScreenshotPreviews() {
+                if (!previewList) return;
+                previewList.innerHTML = '';
+                if (!selectedScreenshots.length) {
+                    previewList.classList.add('hidden');
+                    return;
+                }
+                previewList.classList.remove('hidden');
+                selectedScreenshots.forEach((file, idx) => {
+                    const card = document.createElement('div');
+                    card.className = 'relative group w-20 h-20 rounded-lg overflow-hidden border border-kvk-gray-700 bg-kvk-gray-900 flex items-center justify-center';
+
+                    const img = document.createElement('img');
+                    img.className = 'w-full h-full object-cover';
+                    img.alt = file.name;
+                    const objectUrl = URL.createObjectURL(file);
+                    img.src = objectUrl;
+                    img.onload = () => URL.revokeObjectURL(objectUrl);
+
+                    const removeBtn = document.createElement('button');
+                    removeBtn.type = 'button';
+                    removeBtn.className = 'absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-red-600/90 hover:bg-red-500 text-white text-xs font-bold flex items-center justify-center shadow';
+                    removeBtn.textContent = '×';
+                    removeBtn.title = file.name;
+                    removeBtn.addEventListener('click', () => {
+                        selectedScreenshots.splice(idx, 1);
+                        syncScreenshotInput();
+                        renderScreenshotPreviews();
+                    });
+
+                    card.appendChild(img);
+                    card.appendChild(removeBtn);
+                    previewList.appendChild(card);
+                });
+            }
+
+            if (screenshotInput) {
+                screenshotInput.addEventListener('change', () => {
+                    const incoming = Array.from(screenshotInput.files || []);
+                    if (!incoming.length) return;
+
+                    if (typeof DataTransfer !== 'undefined') {
+                        const combined = [...selectedScreenshots];
+                        for (const f of incoming) {
+                            const isDup = combined.some(
+                                existing => existing.name === f.name && existing.size === f.size && existing.lastModified === f.lastModified
+                            );
+                            if (!isDup) combined.push(f);
+                        }
+                        if (combined.length > MAX_SCREENSHOTS) {
+                            alert(I18N_FORM.screenshotMaxErr);
+                            selectedScreenshots = combined.slice(0, MAX_SCREENSHOTS);
+                        } else {
+                            selectedScreenshots = combined;
+                        }
+                        syncScreenshotInput();
+                    } else {
+                        if (incoming.length > MAX_SCREENSHOTS) {
+                            alert(I18N_FORM.screenshotMaxErr);
+                        }
+                        selectedScreenshots = incoming.slice(0, MAX_SCREENSHOTS);
+                    }
+                    renderScreenshotPreviews();
+                });
+            }
 
             // Form Validation
             const form = document.querySelector('form[action^="/event/"]');

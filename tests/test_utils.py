@@ -5,9 +5,11 @@ import pytest
 from app.utils import (
     MAX_RESOURCE_VALUE,
     format_minutes,
+    parse_backpack_urls,
     parse_json_dict,
     parse_json_list,
     parse_resource_int,
+    serialize_backpack_urls,
     validate_safe_url,
 )
 
@@ -87,3 +89,20 @@ def test_parse_resource_int_edge_cases():
         parse_resource_int(float("nan"), strict=True)
     with pytest.raises(ValueError):
         parse_resource_int("123²", strict=True)
+
+
+def test_backpack_url_helpers():
+    assert parse_backpack_urls(None) == []
+    assert parse_backpack_urls("") == []
+    assert parse_backpack_urls("javascript:alert(1)") == []
+    assert parse_backpack_urls("/static/uploads/a.png") == ["/static/uploads/a.png"]
+    assert parse_backpack_urls(
+        '["/static/uploads/a.png", "javascript:bad", "/static/uploads/b.jpg"]'
+    ) == ["/static/uploads/a.png", "/static/uploads/b.jpg"]
+
+    assert serialize_backpack_urls([]) is None
+    assert serialize_backpack_urls(["/static/uploads/a.png"]) == "/static/uploads/a.png"
+    assert (
+        serialize_backpack_urls(["/static/uploads/a.png", "/static/uploads/b.png"])
+        == '["/static/uploads/a.png", "/static/uploads/b.png"]'
+    )

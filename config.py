@@ -20,7 +20,11 @@ class Config:
     MIGHTPULSE_BASE_URL = os.environ.get(
         "MIGHTPULSE_BASE_URL", "https://api.mightpulse.com/v1"
     )
-    MAX_CONTENT_LENGTH = 5 * 1024 * 1024  # 5MB upload limit
+    MAX_SCREENSHOT_COUNT = 5
+    MAX_SCREENSHOT_FILE_SIZE = 5 * 1024 * 1024  # 5MB per screenshot
+    MAX_CONTENT_LENGTH = (
+        20 * 1024 * 1024
+    )  # 20MB total upload limit for multi-screenshots
 
     # Session cookie security defaults
     SESSION_COOKIE_HTTPONLY = True

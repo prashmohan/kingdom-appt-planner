@@ -128,8 +128,9 @@
     "player_form_name_placeholder": "Ex: KingArthur",
     "player_form_alliance_label": "Aliança",
     "player_form_alliance_placeholder": "Ex: BR1",
-    "player_form_screenshot_label": "Captura de Tela da Mochila (Opcional)",
-    "player_form_screenshot_help": "Envie um print da sua mochila para ajudar na verificação dos seus recursos.",
+    "player_form_screenshot_label": "Capturas de Tela da Mochila (Opcional)",
+    "player_form_screenshot_help": "Envie até 5 prints da sua mochila para ajudar na verificação dos seus recursos.",
+    "player_form_screenshot_max_err": "Você pode enviar no máximo {max} capturas de tela por vez.",
     "player_form_slot_demand": "Demanda de Horários:",
     "player_form_demand_low": "Baixa (0-10)",
     "player_form_demand_low_title": "0 a 10 inscritos (ótima chance de agendamento)",
@@ -220,6 +221,7 @@
     "drawer_confirm_replace": "Este horário já está atribuído a {current}. Substituir por {player}?",
 
     "shelf_requested_slots": "Horários Solicitados ({count})",
+    "shelf_screenshots_title": "Capturas da Mochila ({count})",
     "shelf_no_slots": "Nenhum horário selecionado.",
     "shelf_override_title": "Substituir Recursos: {player}",
 

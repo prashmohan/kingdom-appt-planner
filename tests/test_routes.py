@@ -3295,3 +3295,101 @@ def test_configurable_days_all_three_appointment_types(client):
         < fin_html.find("Training (Day 3)")
         < fin_html.find("Construction (Day 5)")
     )
+
+
+def test_submit_multiple_backpack_screenshots(client, app):
+    """Verify multi-selection upload stores multiple screenshots and renders them in Admin Dashboard."""
+    resp = client.post(
+        "/create", data={"event_name": "Multi Screenshot Event"}, follow_redirects=False
+    )
+    uid = resp.location.split("/success/")[1].split("?")[0]
+    secret = resp.location.split("secret=")[1]
+
+    png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    jpg_bytes = b"\xff\xd8\xff\xe0" + b"\x00" * 32
+    webp_bytes = b"RIFF\x24\x00\x00\x00WEBP" + b"\x00" * 32
+
+    with patch("config.Config.ENABLE_SCREENSHOT_UPLOAD", True):
+        # 1. Valid multi-upload (3 images: PNG, JPEG, WEBP)
+        sub_resp = client.post(
+            f"/event/{uid}/submit",
+            data={
+                "player_id": "555111",
+                "player_name": "MultiShotPlayer",
+                "alliance_name": "IMG",
+                "speedups-construction": "100",
+                "slots-construction": "[0]",
+                "backpack_screenshot": [
+                    (io.BytesIO(png_bytes), "bag1.png"),
+                    (io.BytesIO(jpg_bytes), "bag2.jpg"),
+                    (io.BytesIO(webp_bytes), "bag3.webp"),
+                ],
+            },
+            content_type="multipart/form-data",
+        )
+        assert sub_resp.status_code == 302
+
+        # 2. Exceeding max file count (6 > 5) returns 400
+        too_many = client.post(
+            f"/event/{uid}/submit",
+            data={
+                "player_id": "555222",
+                "player_name": "TooManyPlayer",
+                "alliance_name": "IMG",
+                "speedups-construction": "50",
+                "slots-construction": "[0]",
+                "backpack_screenshot": [
+                    (io.BytesIO(png_bytes), f"img{i}.png") for i in range(6)
+                ],
+            },
+            content_type="multipart/form-data",
+        )
+        assert too_many.status_code == 400
+        assert b"Too many screenshots" in too_many.data
+
+        # 3. Mixed valid + invalid file rejects entire batch (400) without saving any
+        mixed_bad = client.post(
+            f"/event/{uid}/submit",
+            data={
+                "player_id": "555333",
+                "player_name": "MixedBadPlayer",
+                "alliance_name": "IMG",
+                "speedups-construction": "50",
+                "slots-construction": "[0]",
+                "backpack_screenshot": [
+                    (io.BytesIO(png_bytes), "good.png"),
+                    (io.BytesIO(b"not-an-image"), "fake.png"),
+                ],
+            },
+            content_type="multipart/form-data",
+        )
+        assert mixed_bad.status_code == 400
+
+        # 4. Verify stored JSON list & rendered gallery in Admin Dashboard
+        with app.app_context():
+            db = database.get_db()
+            db.row_factory = sqlite3.Row
+            row = db.execute(
+                "SELECT backpack_url FROM submissions WHERE event_uid = ? AND player_id = '555111'",
+                (uid,),
+            ).fetchone()
+            assert row is not None
+            saved_urls = json.loads(row["backpack_url"])
+            assert len(saved_urls) == 3
+
+            # Clean up saved test files after verifying they exist
+            for u in saved_urls:
+                fname = u.split("/")[-1]
+                fpath = os.path.join(app.static_folder, "uploads", fname)
+                assert os.path.exists(fpath)
+                os.remove(fpath)
+
+        adm_html = client.get(f"/admin/{uid}?secret={secret}").get_data(as_text=True)
+        assert "Backpack Screenshots (3)" in adm_html
+        for u in saved_urls:
+            assert u in adm_html
+
+        # 5. Player form renders 'multiple' attribute when enabled
+        pf_html = client.get(f"/event/{uid}").get_data(as_text=True)
+        assert 'id="backpack_screenshot"' in pf_html
+        assert "multiple" in pf_html

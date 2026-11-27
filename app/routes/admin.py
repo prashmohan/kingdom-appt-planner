@@ -31,8 +31,10 @@ from ..logic import (
 )
 from ..utils import (
     format_minutes,
+    parse_backpack_urls,
     parse_json_dict,
     parse_resource_int,
+    serialize_backpack_urls,
     validate_safe_url,
 )
 
@@ -68,6 +70,7 @@ def admin_dashboard(event_uid):
         if row["day_type"] in submissions_by_day:
             sub_dict = dict(row)
             sub_dict["raw_resources"] = parse_json_dict(row["raw_data"])
+            sub_dict["backpack_urls"] = parse_backpack_urls(row["backpack_url"])
             submissions_by_day[row["day_type"]].append(sub_dict)
 
     # 2. Group assignments and related data by day_type
@@ -532,7 +535,7 @@ def import_submissions(event_uid):
                 item["player_name"],
                 item["player_id"],
                 validate_safe_url(item.get("avatar_url")),
-                validate_safe_url(item.get("backpack_url")),
+                serialize_backpack_urls(parse_backpack_urls(item.get("backpack_url"))),
                 item.get("alliance_name"),
                 item["resources"],
                 raw_data_str,
