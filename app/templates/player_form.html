@@ -30,6 +30,8 @@
             position: relative;
             cursor: pointer;
             user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
             transition: all 0.2s ease-in-out;
             border-radius: 0.375rem;
             background-color: #1f2937;
@@ -214,7 +216,7 @@
                 {% for day in active_days %}
                     {% if day == 'construction' %}
                     <div class="p-4 rounded-lg bg-kvk-gray-900 border border-kvk-gray-700">
-                        <h3 class="font-bold text-xl mb-2 text-amber-400">{{ t('day_1_construction') }}</h3>
+                        <h3 class="font-bold text-xl mb-2 text-amber-400">{{ t('day_n_construction', day=(event.active_days.construction_day if event.active_days.construction_day else '1')) }}</h3>
                         <p class="text-xs text-gray-400 mb-4 italic">{{ t('player_form_day_instructions') }}</p>
                         <div class="space-y-4 mb-4">
                             <div>
@@ -312,7 +314,7 @@
                     </div>
                     {% elif day == 'training' %}
                     <div class="p-4 rounded-lg bg-kvk-gray-900 border border-kvk-gray-700">
-                        <h3 class="font-bold text-xl mb-2 text-red-500">{{ t('day_4_training') }}</h3>
+                        <h3 class="font-bold text-xl mb-2 text-red-500">{{ t('day_n_training', day=(event.active_days.training_day if event.active_days.training_day else '4')) }}</h3>
                         <p class="text-xs text-gray-400 mb-4 italic">{{ t('player_form_day_instructions') }}</p>
                         <div class="mb-4">
                             <label class="block text-sm font-medium text-gray-300 mb-2">{{ t('common_speedups') }}</label>
@@ -490,27 +492,75 @@
 
                 const slotsInput = document.getElementById(gridId.replace('slot-grid', 'slots-input'));
                 let isMouseDown = false;
+                let lastToggledByPointer = null;
 
-                grid.addEventListener('mousedown', function (e) {
-                    const slot = e.target.closest('.slot');
-                    if (slot) {
-                        e.preventDefault();
-                        isMouseDown = true;
-                        toggleSlot(slot);
-                    }
-                });
-
-                grid.addEventListener('mouseover', function (e) {
-                    if (isMouseDown) {
+                // Use Pointer Events so desktop mouse drag-selection works smoothly while
+                // touch devices rely cleanly on native click without blocking page scroll.
+                if (window.PointerEvent) {
+                    grid.addEventListener('pointerdown', function (e) {
+                        if (e.pointerType !== 'mouse' || e.button !== 0) return;
                         const slot = e.target.closest('.slot');
                         if (slot) {
+                            isMouseDown = true;
+                            lastToggledByPointer = slot;
                             toggleSlot(slot);
                         }
+                    });
+
+                    grid.addEventListener('pointerover', function (e) {
+                        if (isMouseDown && e.pointerType === 'mouse') {
+                            const slot = e.target.closest('.slot');
+                            if (slot) {
+                                toggleSlot(slot);
+                            }
+                        }
+                    });
+
+                    document.addEventListener('pointerup', function () {
+                        isMouseDown = false;
+                    });
+                    document.addEventListener('pointercancel', function () {
+                        isMouseDown = false;
+                    });
+                } else {
+                    grid.addEventListener('mousedown', function (e) {
+                        if (e.button !== 0) return;
+                        const slot = e.target.closest('.slot');
+                        if (slot) {
+                            isMouseDown = true;
+                            lastToggledByPointer = slot;
+                            toggleSlot(slot);
+                        }
+                    });
+
+                    grid.addEventListener('mouseover', function (e) {
+                        if (isMouseDown) {
+                            const slot = e.target.closest('.slot');
+                            if (slot) {
+                                toggleSlot(slot);
+                            }
+                        }
+                    });
+
+                    document.addEventListener('mouseup', function () {
+                        isMouseDown = false;
+                    });
+                }
+
+                grid.addEventListener('click', function (e) {
+                    const slot = e.target.closest('.slot');
+                    if (!slot) return;
+                    if (lastToggledByPointer === slot) {
+                        lastToggledByPointer = null;
+                        return;
                     }
+                    lastToggledByPointer = null;
+                    toggleSlot(slot);
                 });
 
-                document.addEventListener('mouseup', function () {
+                window.addEventListener('blur', function () {
                     isMouseDown = false;
+                    lastToggledByPointer = null;
                 });
                 
                 function toggleSlot(element) {
@@ -595,16 +645,18 @@
                 }
 
                 [daysInput, hoursInput, minsInput].forEach(input => {
-                    input.addEventListener('input', () => {
-                        // Basic validation: only cap hours/mins if we are in a higher unit mode
-                        if (input === hoursInput && !daysContainer.classList.contains('hidden')) {
-                            if (parseInt(input.value) > 23) input.value = 23;
-                        }
-                        if (input === minsInput && (!hoursContainer.classList.contains('hidden') || !daysContainer.classList.contains('hidden'))) {
-                            if (parseInt(input.value) > 59) input.value = 59;
-                        }
-                        
-                        calculateTotal();
+                    ['input', 'change'].forEach(evtName => {
+                        input.addEventListener(evtName, () => {
+                            // Basic validation: only cap hours/mins if we are in a higher unit mode
+                            if (input === hoursInput && !daysContainer.classList.contains('hidden')) {
+                                if (parseInt(input.value) > 23) input.value = 23;
+                            }
+                            if (input === minsInput && (!hoursContainer.classList.contains('hidden') || !daysContainer.classList.contains('hidden'))) {
+                                if (parseInt(input.value) > 59) input.value = 59;
+                            }
+                            
+                            calculateTotal();
+                        });
                     });
                 });
             });
@@ -686,8 +738,20 @@
             // Form Validation
             const form = document.querySelector('form[action^="/event/"]');
             form.addEventListener('submit', function(e) {
-                // 1. Validate Player ID & Name
-                const player_id = document.getElementById('player_id').value.trim();
+                // Re-sync speedup totals in case mobile IME/autofill skipped input events
+                ['construction', 'training', 'research'].forEach(section => {
+                    const hiddenInput = document.getElementById(`speedups-${section}`);
+                    if (!hiddenInput) return;
+                    const d = parseInt(document.getElementById(`days-${section}`)?.value || 0, 10) || 0;
+                    const h = parseInt(document.getElementById(`hours-${section}`)?.value || 0, 10) || 0;
+                    const m = parseInt(document.getElementById(`mins-${section}`)?.value || 0, 10) || 0;
+                    hiddenInput.value = (d * 1440) + (h * 60) + m;
+                });
+
+                // 1. Validate Player ID & Name (trim whitespace before checking)
+                const idField = document.getElementById('player_id');
+                idField.value = idField.value.replace(/\s+/g, '');
+                const player_id = idField.value;
                 const player_name = document.getElementById('player_name').value.trim();
 
                 if (!/^\d+$/.test(player_id)) {

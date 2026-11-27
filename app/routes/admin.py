@@ -29,7 +29,12 @@ from ..logic import (
     generate_slot_labels,
     get_ordered_active_days,
 )
-from ..utils import format_minutes, parse_json_dict, validate_safe_url
+from ..utils import (
+    format_minutes,
+    parse_json_dict,
+    parse_resource_int,
+    validate_safe_url,
+)
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
 audit_logger = logging.getLogger("audit")
@@ -226,16 +231,18 @@ def manual_assign(event_uid):
     if not submission_id:
         return "Missing submission_id", 400
     try:
-        _, player_id, day_type = submission_id.split("_", 2)
+        _, player_id, day_type = submission_id.rsplit("_", 2)
     except (ValueError, AttributeError):
         return "Invalid submission_id format", 400
 
     sub = db.execute(
-        "SELECT 1 FROM submissions WHERE id = ? AND event_uid = ?",
+        "SELECT player_id, day_type FROM submissions WHERE id = ? AND event_uid = ?",
         (submission_id, event_uid),
     ).fetchone()
     if not sub:
         return "Submission not found", 404
+    player_id = sub["player_id"]
+    day_type = sub["day_type"]
 
     audit_logger.info(
         f"ADMIN: Manual assign - Player {player_id} to slot {slot_idx_val} for day {day_type} in event {event_uid}"
@@ -663,11 +670,23 @@ def delete(event_uid):
     secret = g.admin_secret
 
     submission_id = request.form.get("submission_id")
+    if not submission_id:
+        return "Missing submission_id", 400
 
     audit_logger.info(f"ADMIN: Delete submission {submission_id} in event {event_uid}")
 
-    # Find player_id and day_type from submission_id
-    _, player_id, day_type = submission_id.split("_", 2)
+    # Find player_id and day_type from database row (with rsplit fallback for custom slugs containing underscores)
+    sub = db.execute(
+        "SELECT player_id, day_type FROM submissions WHERE id = ? AND event_uid = ?",
+        (submission_id, event_uid),
+    ).fetchone()
+    if sub:
+        player_id, day_type = sub["player_id"], sub["day_type"]
+    else:
+        try:
+            _, player_id, day_type = submission_id.rsplit("_", 2)
+        except (ValueError, AttributeError):
+            return "Invalid submission_id format", 400
 
     # First, clear the specific assignment for this player and day
     db.execute(
@@ -675,8 +694,11 @@ def delete(event_uid):
         (event_uid, player_id, day_type),
     )
 
-    # Then, delete the submission
-    db.execute("DELETE FROM submissions WHERE id = ?", (submission_id,))
+    # Then, delete the submission (scoped to event_uid)
+    db.execute(
+        "DELETE FROM submissions WHERE id = ? AND event_uid = ?",
+        (submission_id, event_uid),
+    )
 
     db.commit()
 
@@ -728,9 +750,11 @@ def override_resources(event_uid):
 
     try:
         if day_type == "construction":
-            speedups = int(request.form.get("speedups") or 0)
-            truegold = int(request.form.get("truegold") or 0)
-            tempered_truegold = int(request.form.get("tempered_truegold") or 0)
+            speedups = parse_resource_int(request.form.get("speedups"), strict=True)
+            truegold = parse_resource_int(request.form.get("truegold"), strict=True)
+            tempered_truegold = parse_resource_int(
+                request.form.get("tempered_truegold"), strict=True
+            )
             raw_data = {
                 "speedups": speedups,
                 "truegold": truegold,
@@ -738,12 +762,14 @@ def override_resources(event_uid):
             }
             score = compute_score(day_type, raw_data)
         elif day_type == "training":
-            speedups = int(request.form.get("speedups") or 0)
+            speedups = parse_resource_int(request.form.get("speedups"), strict=True)
             raw_data = {"speedups": speedups}
             score = compute_score(day_type, raw_data)
         elif day_type == "research":
-            speedups = int(request.form.get("speedups") or 0)
-            truegold_dust = int(request.form.get("truegold_dust") or 0)
+            speedups = parse_resource_int(request.form.get("speedups"), strict=True)
+            truegold_dust = parse_resource_int(
+                request.form.get("truegold_dust"), strict=True
+            )
             raw_data = {"speedups": speedups, "truegold_dust": truegold_dust}
             score = compute_score(day_type, raw_data)
         else:
@@ -776,9 +802,16 @@ def unset_assignment(event_uid):
     if not submission_id:
         return "Missing submission_id", 400
     try:
-        _, player_id, day_type = submission_id.split("_", 2)
+        _, player_id, day_type = submission_id.rsplit("_", 2)
     except (ValueError, AttributeError):
         return "Invalid submission_id format", 400
+
+    sub = db.execute(
+        "SELECT player_id, day_type FROM submissions WHERE id = ? AND event_uid = ?",
+        (submission_id, event_uid),
+    ).fetchone()
+    if sub:
+        player_id, day_type = sub["player_id"], sub["day_type"]
 
     audit_logger.info(
         f"ADMIN: Unset assignment for Player {player_id} on day {day_type} in event {event_uid}"

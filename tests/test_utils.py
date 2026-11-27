@@ -1,9 +1,13 @@
 """Unit tests for app/utils.py."""
 
+import pytest
+
 from app.utils import (
+    MAX_RESOURCE_VALUE,
     format_minutes,
     parse_json_dict,
     parse_json_list,
+    parse_resource_int,
     validate_safe_url,
 )
 
@@ -55,3 +59,31 @@ def test_format_minutes_in_utils():
     assert format_minutes(1440) == "1d"
     assert format_minutes(1441) == "1d 1m"
     assert format_minutes(1500) == "1d 1h"
+
+
+def test_parse_resource_int_edge_cases():
+    assert parse_resource_int(None) == 0
+    assert parse_resource_int("") == 0
+    assert parse_resource_int("   ") == 0
+    assert parse_resource_int(True) == 0
+    assert parse_resource_int(-50) == 0
+    assert parse_resource_int("130.000") == 130000
+    assert parse_resource_int("20.000") == 20000
+    assert parse_resource_int("1,234,567") == 1234567
+    assert parse_resource_int("130\u00a0000") == 130000
+    assert parse_resource_int("12.5") == 12
+    assert parse_resource_int("12,5") == 12
+    assert parse_resource_int("١٢٣٤") == 1234
+    assert parse_resource_int("১২৩৪") == 1234
+    assert parse_resource_int("999999999999999999999999") == MAX_RESOURCE_VALUE
+    assert parse_resource_int(float("inf")) == 0
+    assert parse_resource_int(float("nan")) == 0
+    assert parse_resource_int("123²") == 0
+    assert parse_resource_int("not-a-number") == 0
+
+    with pytest.raises(ValueError):
+        parse_resource_int("not-a-number", strict=True)
+    with pytest.raises(ValueError):
+        parse_resource_int(float("nan"), strict=True)
+    with pytest.raises(ValueError):
+        parse_resource_int("123²", strict=True)

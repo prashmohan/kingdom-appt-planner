@@ -11,9 +11,9 @@
                     {% if day == 'research' %}
                         🔬 {{ t('day_research_with_num', day=(event.active_days.research_day if event.active_days.research_day else '5')) }}
                     {% elif day == 'construction' %}
-                        🔨 {{ t('day_construction') }}
+                        🔨 {{ t('day_construction_with_num', day=(event.active_days.construction_day if event.active_days.construction_day else '1')) }}
                     {% elif day == 'training' %}
-                        ⚔️ {{ t('day_training') }}
+                        ⚔️ {{ t('day_training_with_num', day=(event.active_days.training_day if event.active_days.training_day else '4')) }}
                     {% else %}
                         {{ t('day_' ~ day) }}
                     {% endif %}

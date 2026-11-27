@@ -90,7 +90,15 @@
 
         <div class="space-y-8">
             {% for day in active_days %}
-            {% set day_display = t('day_research_with_num', day=(event.active_days.research_day if event.active_days.research_day else '5')) if day == 'research' else t('day_' ~ day) %}
+            {% if day == 'research' %}
+                {% set day_display = t('day_research_with_num', day=(event.active_days.research_day if event.active_days.research_day else '5')) %}
+            {% elif day == 'construction' %}
+                {% set day_display = t('day_construction_with_num', day=(event.active_days.construction_day if event.active_days.construction_day else '1')) %}
+            {% elif day == 'training' %}
+                {% set day_display = t('day_training_with_num', day=(event.active_days.training_day if event.active_days.training_day else '4')) %}
+            {% else %}
+                {% set day_display = t('day_' ~ day) %}
+            {% endif %}
             <div class="bg-kvk-gray-800 p-6 rounded-xl shadow-lg border border-kvk-gray-700" data-day="{{ day }}">
                 <h2 class="text-2xl font-bold mb-4 capitalize text-gray-100">
                     {{ t('pub_schedule_day_heading', day=day_display) }}

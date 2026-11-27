@@ -26,9 +26,10 @@ def proxy_player():
     if not fid:
         return jsonify({"error": "Missing fid"}), 400
 
-    fid_str = str(fid).strip()
-    if not fid_str.isdigit():
+    fid_str = "".join(str(fid).split())
+    if not fid_str or not fid_str.isdecimal():
         return jsonify({"error": "Invalid fid: must be numeric"}), 400
+    fid_str = "".join(str(int(ch)) for ch in fid_str)
 
     try:
         player_info = app.fetch_player_info(fid_str)
@@ -48,7 +49,16 @@ def create_event():
     if not event_name:
         event_name = "Untitled Event"
 
-    research_day = request.form.get("research_day", "5")
+    def _parse_event_day(raw_val: str | None, default: int) -> int:
+        try:
+            val = int(raw_val) if raw_val is not None else default
+            return val if 1 <= val <= 7 else default
+        except (ValueError, TypeError):
+            return default
+
+    construction_day = _parse_event_day(request.form.get("construction_day"), 1)
+    research_day = _parse_event_day(request.form.get("research_day"), 5)
+    training_day = _parse_event_day(request.form.get("training_day"), 4)
     try:
         slot_count = int(request.form.get("slot_count", "49"))
         if slot_count not in [48, 49]:
@@ -82,7 +92,9 @@ def create_event():
         "construction": True,
         "training": True,
         "research": True,
-        "research_day": int(research_day),
+        "construction_day": construction_day,
+        "research_day": research_day,
+        "training_day": training_day,
     }
 
     raw_server_id = request.form.get("server_id", "").strip()

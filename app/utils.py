@@ -1,7 +1,80 @@
 """Shared utility functions for parsing, formatting, and validation."""
 
 import json
+import math
+import re
 from typing import Any
+
+MAX_RESOURCE_VALUE = 100_000_000
+_THOUSANDS_SEP_RE = re.compile(r"^[+-]?\d{1,3}([.,\s]\d{3})+$")
+
+
+def parse_resource_int(
+    raw: Any,
+    max_val: int = MAX_RESOURCE_VALUE,
+    strict: bool = False,
+) -> int:
+    """Safely parse a resource count or speedup minutes integer across locales.
+
+    Handles thousands separators (e.g. '130.000', '1,234,567', '130\u00a0000'),
+    decimals ('12.5'), Unicode decimal numerals (Arabic/Bengali), and clamps to
+    [0, max_val] to prevent SQLite 64-bit integer overflow.
+    """
+    if raw is None or isinstance(raw, bool):
+        return 0
+    if isinstance(raw, int):
+        return max(0, min(raw, max_val))
+    if isinstance(raw, float):
+        if not math.isfinite(raw):
+            if strict:
+                raise ValueError(f"Non-finite resource value: {raw!r}")
+            return 0
+        return max(0, min(int(raw), max_val))
+
+    s = str(raw).strip()
+    if not s:
+        return 0
+
+    # Normalize Unicode base-10 decimal digits (e.g. Arabic-Indic, Bengali) to ASCII 0-9.
+    # Use isdecimal() rather than isdigit() so superscripts like '²' don't trigger ValueError.
+    s = "".join(str(int(ch)) if ch.isdecimal() else ch for ch in s)
+
+    # Check if string uses '.', ',', or whitespace (including NBSP) as thousands separator
+    if _THOUSANDS_SEP_RE.match(s):
+        cleaned = re.sub(r"[.,\s]", "", s)
+        val = int(cleaned)
+        return max(0, min(val, max_val))
+
+    # Strip all whitespace (including non-breaking spaces such as \u00a0 and \u202f)
+    s_no_space = re.sub(r"\s+", "", s)
+    if "," in s_no_space and "." not in s_no_space:
+        parts = s_no_space.split(",")
+        if (
+            len(parts) == 2
+            and len(parts[1]) == 3
+            and parts[0].isdecimal()
+            and parts[1].isdecimal()
+        ):
+            s_no_space = "".join(parts)
+        else:
+            s_no_space = s_no_space.replace(",", ".")
+    else:
+        s_no_space = s_no_space.replace(",", "")
+
+    try:
+        if "." in s_no_space:
+            fval = float(s_no_space)
+            if not math.isfinite(fval):
+                raise ValueError(f"Non-finite resource value: {raw!r}")
+            val = int(fval)
+        else:
+            val = int(s_no_space)
+    except (ValueError, OverflowError):
+        if strict:
+            raise ValueError(f"Invalid numeric resource value: {raw!r}") from None
+        return 0
+
+    return max(0, min(val, max_val))
 
 
 def parse_json_list(raw: Any, default: list | None = None) -> list[Any]:

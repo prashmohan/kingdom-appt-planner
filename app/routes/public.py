@@ -27,7 +27,7 @@ from ..services import (
     delete_player_submissions_and_assignments,
     get_event_by_uid,
 )
-from ..utils import parse_json_list, validate_safe_url
+from ..utils import parse_json_list, parse_resource_int, validate_safe_url
 
 public_bp = Blueprint("public", __name__)
 audit_logger = logging.getLogger("audit")
@@ -191,13 +191,14 @@ def submit(event_uid):
     if event is None:
         return "Event not found", 404
 
-    player_id = request.form.get("player_id", "").strip()
+    player_id = "".join(request.form.get("player_id", "").split())
     player_name = request.form.get("player_name", "").strip()
     alliance_name = request.form.get("alliance_name", "").strip()
 
-    # Server-side validation
-    if not player_id.isdigit():
+    # Server-side validation (use isdecimal() so superscripts like '²' are rejected cleanly)
+    if not player_id or not player_id.isdecimal():
         return "Invalid Player ID: Must be numeric", 400
+    player_id = "".join(str(int(ch)) for ch in player_id)
 
     if not player_name:
         return "Invalid Player Name: Cannot be empty", 400
@@ -242,11 +243,29 @@ def submit(event_uid):
                 url_for("static", filename=f"uploads/{filename}")
             )
 
-    # Delete all previous submissions and assignments for this player and event.
-    delete_player_submissions_and_assignments(db, event_uid, player_id)
-
-    # Then, insert the new submissions from the form.
+    # Insert or update only the days submitted in this form, preserving previously submitted days.
     avatar_url = validate_safe_url(request.form.get("avatar_url"))
+
+    # Preserve previously recorded alliance/avatar/backpack if omitted on a partial resubmission
+    existing_profile = db.execute(
+        """
+        SELECT alliance_name, avatar_url, backpack_url
+        FROM submissions
+        WHERE event_uid = ? AND player_id = ?
+        ORDER BY timestamp DESC
+        LIMIT 1
+        """,
+        (event_uid, player_id),
+    ).fetchone()
+    effective_alliance = alliance_name or (
+        existing_profile["alliance_name"] if existing_profile else ""
+    )
+    effective_avatar = avatar_url or (
+        existing_profile["avatar_url"] if existing_profile else None
+    )
+    effective_backpack = backpack_url or (
+        existing_profile["backpack_url"] if existing_profile else None
+    )
 
     for day_type, field_mapping in DAY_FORM_CONFIG.items():
         feasible_slots = request.form.get(f"slots-{day_type}", "[]")
@@ -254,24 +273,49 @@ def submit(event_uid):
             continue
 
         raw_data = {
-            field: int(request.form.get(form_field) or 0)
+            field: parse_resource_int(request.form.get(form_field))
             for field, form_field in field_mapping.items()
         }
         score = compute_score(day_type, raw_data)
         if score > 0:
+            delete_player_submissions_and_assignments(
+                db, event_uid, player_id, day_type=day_type
+            )
             create_or_replace_submission(
                 db=db,
                 event_uid=event_uid,
                 day_type=day_type,
                 player_id=player_id,
                 player_name=player_name,
-                alliance_name=alliance_name,
+                alliance_name=effective_alliance,
                 score=score,
                 raw_data=raw_data,
                 feasible_slots_json=feasible_slots,
-                avatar_url=avatar_url,
-                backpack_url=backpack_url,
+                avatar_url=effective_avatar,
+                backpack_url=effective_backpack,
             )
+
+    # Keep player profile info consistent across all existing days for this player in this event
+    if alliance_name:
+        db.execute(
+            "UPDATE submissions SET player_name = ?, alliance_name = ? WHERE event_uid = ? AND player_id = ?",
+            (player_name, alliance_name, event_uid, player_id),
+        )
+    else:
+        db.execute(
+            "UPDATE submissions SET player_name = ? WHERE event_uid = ? AND player_id = ?",
+            (player_name, event_uid, player_id),
+        )
+    if avatar_url:
+        db.execute(
+            "UPDATE submissions SET avatar_url = ? WHERE event_uid = ? AND player_id = ?",
+            (avatar_url, event_uid, player_id),
+        )
+    if backpack_url:
+        db.execute(
+            "UPDATE submissions SET backpack_url = ? WHERE event_uid = ? AND player_id = ?",
+            (backpack_url, event_uid, player_id),
+        )
 
     db.commit()
 

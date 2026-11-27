@@ -73,16 +73,38 @@
                 </div>
                 
                 <div class="mb-6">
+                    <label class="block text-sm font-medium text-gray-300 mb-2">{{ t('index_construction_day_label') }}</label>
+                    <div class="flex flex-wrap gap-4">
+                        {% for d in [1, 2, 3, 4, 5] %}
+                        <label class="inline-flex items-center gap-2">
+                            <input type="radio" name="construction_day" value="{{ d }}" class="form-radio text-kvk-gold focus:ring-kvk-gold bg-kvk-gray-700 border-kvk-gray-700" {% if d == 1 %}checked{% endif %}>
+                            <span class="text-gray-300">{{ t('day_num', day=d) }}</span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <div class="mb-6">
                     <label class="block text-sm font-medium text-gray-300 mb-2">{{ t('index_research_day_label') }}</label>
-                    <div class="flex gap-4">
+                    <div class="flex flex-wrap gap-4">
+                        {% for d in [1, 2, 3, 4, 5] %}
                         <label class="inline-flex items-center gap-2">
-                            <input type="radio" name="research_day" value="2" class="form-radio text-kvk-gold focus:ring-kvk-gold bg-kvk-gray-700 border-kvk-gray-700" checked>
-                            <span class="text-gray-300">{{ t('day_num', day=2) }}</span>
+                            <input type="radio" name="research_day" value="{{ d }}" class="form-radio text-kvk-gold focus:ring-kvk-gold bg-kvk-gray-700 border-kvk-gray-700" {% if d == 2 %}checked{% endif %}>
+                            <span class="text-gray-300">{{ t('day_num', day=d) }}</span>
                         </label>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <div class="mb-6">
+                    <label class="block text-sm font-medium text-gray-300 mb-2">{{ t('index_training_day_label') }}</label>
+                    <div class="flex flex-wrap gap-4">
+                        {% for d in [1, 2, 3, 4, 5] %}
                         <label class="inline-flex items-center gap-2">
-                            <input type="radio" name="research_day" value="5" class="form-radio text-kvk-gold focus:ring-kvk-gold bg-kvk-gray-700 border-kvk-gray-700">
-                            <span class="text-gray-300">{{ t('day_num', day=5) }}</span>
+                            <input type="radio" name="training_day" value="{{ d }}" class="form-radio text-kvk-gold focus:ring-kvk-gold bg-kvk-gray-700 border-kvk-gray-700" {% if d == 4 %}checked{% endif %}>
+                            <span class="text-gray-300">{{ t('day_num', day=d) }}</span>
                         </label>
+                        {% endfor %}
                     </div>
                 </div>
 

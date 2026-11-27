@@ -145,14 +145,31 @@ def create_or_replace_submission(
 
 
 def delete_player_submissions_and_assignments(
-    db: sqlite3.Connection, event_uid: str, player_id: str
+    db: sqlite3.Connection,
+    event_uid: str,
+    player_id: str,
+    day_type: str | None = None,
 ) -> None:
-    """Delete previous submissions and assignments when a player resubmits."""
-    db.execute(
-        "DELETE FROM submissions WHERE event_uid = ? AND player_id = ?",
-        (event_uid, player_id),
-    )
-    db.execute(
-        "DELETE FROM assignments WHERE event_uid = ? AND player_id = ?",
-        (event_uid, player_id),
-    )
+    """Delete previous submissions and assignments when a player resubmits.
+
+    When day_type is provided, only that specific day's submission and assignment
+    are cleared so other days submitted earlier by the player remain intact.
+    """
+    if day_type:
+        db.execute(
+            "DELETE FROM submissions WHERE event_uid = ? AND player_id = ? AND day_type = ?",
+            (event_uid, player_id, day_type),
+        )
+        db.execute(
+            "DELETE FROM assignments WHERE event_uid = ? AND player_id = ? AND day_type = ?",
+            (event_uid, player_id, day_type),
+        )
+    else:
+        db.execute(
+            "DELETE FROM submissions WHERE event_uid = ? AND player_id = ?",
+            (event_uid, player_id),
+        )
+        db.execute(
+            "DELETE FROM assignments WHERE event_uid = ? AND player_id = ?",
+            (event_uid, player_id),
+        )

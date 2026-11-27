@@ -209,15 +209,17 @@ def get_ordered_active_days(
     if not isinstance(active_days_config, dict):
         return []
 
-    try:
-        research_day_num = int(active_days_config.get("research_day", 5) or 5)
-    except (ValueError, TypeError):
-        research_day_num = 5
+    def _parse_day_num(key: str, default: int) -> int:
+        try:
+            val = int(active_days_config.get(key, default) or default)
+            return val if 1 <= val <= 7 else default
+        except (ValueError, TypeError):
+            return default
 
     day_numbers = {
-        "construction": 1,
-        "training": 4,
-        "research": research_day_num,
+        "construction": _parse_day_num("construction_day", 1),
+        "training": _parse_day_num("training_day", 4),
+        "research": _parse_day_num("research_day", 5),
     }
 
     active = [

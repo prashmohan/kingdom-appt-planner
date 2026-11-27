@@ -685,14 +685,14 @@ def test_overwrite_clears_assignments(client, app):
         },
     )
 
-    # 6. Verify BOTH assignments are gone (since we clear all on resubmit)
+    # 6. Verify ONLY the resubmitted day's assignment (training) is cleared, preserving construction
     with app.app_context():
         db = database.get_db()
-        count = db.execute(
-            "SELECT count(*) FROM assignments WHERE event_uid = ? AND player_id = '123'",
+        remaining = db.execute(
+            "SELECT day_type FROM assignments WHERE event_uid = ? AND player_id = '123'",
             (uid,),
-        ).fetchone()[0]
-        assert count == 0
+        ).fetchall()
+        assert [r[0] for r in remaining] == ["construction"]
 
 
 def test_tab_specific_distribute(client, app):
@@ -3084,3 +3084,214 @@ def test_resubmission_frictionless_overwrite(client, app):
         assert rows[0]["alliance_name"] == "ALL2"
         assert rows[0]["resources"] == 120 * 30
         assert rows[0]["feasible_slots"] == "[0, 1]"
+
+
+def test_underscore_event_slug_manual_assign_unset_delete(client, app):
+    """Regression test for #9, #11, #12: custom slugs with underscores must not corrupt manual_assign/unset/delete."""
+    resp = client.post(
+        "/create",
+        data={
+            "event_name": "2147 KvK Prep 4.0",
+            "custom_slug": "2147_KVKPREP_4",
+            "server_id": "2147",
+            "research_day": "2",
+            "slot_count": "48",
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code == 302
+    secret = resp.location.split("secret=")[1]
+    uid = "2147_KVKPREP_4"
+
+    # Submit construction and research for a player
+    client.post(
+        f"/event/{uid}/submit",
+        data={
+            "player_id": "337254878",
+            "player_name": "Lord2147",
+            "alliance_name": "KVK",
+            "speedups-construction": "100",
+            "slots-construction": "[4, 17]",
+            "speedups-research": "200",
+            "slots-research": "[22, 24]",
+        },
+    )
+
+    sub_id_research = f"{uid}_337254878_research"
+    sub_id_const = f"{uid}_337254878_construction"
+
+    # 1. Manual assign on research
+    ma_resp = client.post(
+        f"/admin/{uid}/manual_assign",
+        data={"secret": secret, "submission_id": sub_id_research, "slot_index": "24"},
+    )
+    assert ma_resp.status_code == 302
+
+    with app.app_context():
+        db = database.get_db()
+        db.row_factory = sqlite3.Row
+        asgn = db.execute(
+            "SELECT * FROM assignments WHERE event_uid = ?", (uid,)
+        ).fetchall()
+        assert len(asgn) == 1
+        assert asgn[0]["day_type"] == "research"
+        assert asgn[0]["player_id"] == "337254878"
+        assert asgn[0]["slot_index"] == 24
+        assert asgn[0]["is_locked"] == 1
+
+    # 2. Unset assignment on research
+    unset_resp = client.post(
+        f"/admin/{uid}/unset",
+        data={"secret": secret, "submission_id": sub_id_research},
+    )
+    assert unset_resp.status_code == 302
+    with app.app_context():
+        db = database.get_db()
+        asgn = db.execute(
+            "SELECT * FROM assignments WHERE event_uid = ?", (uid,)
+        ).fetchall()
+        assert len(asgn) == 0
+
+    # 3. Delete submission on construction
+    del_resp = client.post(
+        f"/admin/{uid}/delete",
+        data={"secret": secret, "submission_id": sub_id_const},
+    )
+    assert del_resp.status_code == 302
+    with app.app_context():
+        db = database.get_db()
+        subs = db.execute(
+            "SELECT day_type FROM submissions WHERE event_uid = ?", (uid,)
+        ).fetchall()
+        assert [s[0] for s in subs] == ["research"]
+
+
+def test_submit_locale_numbers_overflow_and_partial_day_resubmission(client, app):
+    """Regression test for #2, #10, #13: thousands separators, huge integers, and partial-day resubmission."""
+    resp = client.post(
+        "/create",
+        data={"event_name": "Locale & Partial Resubmit Test"},
+        follow_redirects=False,
+    )
+    uid = resp.location.split("/success/")[1].split("?")[0]
+    secret = resp.location.split("secret=")[1]
+
+    # 1. Submit Construction with European thousands separator ('130.000') and Arabic digits in player_id
+    sub1 = client.post(
+        f"/event/{uid}/submit",
+        data={
+            "player_id": "١٢٣٤٥٦",
+            "player_name": "VikingKing",
+            "alliance_name": "SWE",
+            "speedups-construction": "130.000",
+            "truegold": "2.000",
+            "slots-construction": "[1, 2]",
+        },
+    )
+    assert sub1.status_code == 302
+
+    # Manually assign construction slot 1
+    client.post(
+        f"/admin/{uid}/manual_assign",
+        data={
+            "secret": secret,
+            "submission_id": f"{uid}_123456_construction",
+            "slot_index": "1",
+        },
+    )
+
+    # 2. Resubmit ONLY Research with a massive integer & blank alliance (testing overflow protection,
+    #    preservation of Construction, and preserving existing alliance_name when blank on partial resubmission)
+    sub2 = client.post(
+        f"/event/{uid}/submit",
+        data={
+            "player_id": "123456",
+            "player_name": "VikingKing",
+            "alliance_name": "",
+            "speedups-research": "999999999999999999999999999",
+            "truegold_dust": "15,000",
+            "slots-research": "[5]",
+        },
+    )
+    assert sub2.status_code == 302
+
+    # 3. Superscript digit in player_id must return 400 (not 500)
+    bad_pid = client.post(
+        f"/event/{uid}/submit",
+        data={
+            "player_id": "123²",
+            "player_name": "BadPid",
+            "speedups-construction": "10",
+            "slots-construction": "[0]",
+        },
+    )
+    assert bad_pid.status_code == 400
+
+    with app.app_context():
+        db = database.get_db()
+        db.row_factory = sqlite3.Row
+        rows = db.execute(
+            "SELECT day_type, resources, status, alliance_name FROM submissions WHERE event_uid = ? AND player_id = '123456' ORDER BY day_type",
+            (uid,),
+        ).fetchall()
+        by_day = {r["day_type"]: r for r in rows}
+        assert "construction" in by_day
+        assert "research" in by_day
+        # Construction: 130000 * 30 + 2000 * 2000 = 3,900,000 + 4,000,000 = 7,900,000
+        assert by_day["construction"]["resources"] == 7_900_000
+        assert by_day["construction"]["status"] == "Locked"
+        assert by_day["construction"]["alliance_name"] == "SWE"
+        assert by_day["research"]["resources"] > 0
+        assert by_day["research"]["alliance_name"] == "SWE"
+
+
+def test_configurable_days_all_three_appointment_types(client):
+    """Verify #3, #4, #6, #7, #8: configurable day numbers for Construction, Research, and Training persist across all pages."""
+    resp = client.post(
+        "/create",
+        data={
+            "event_name": "Swapped Days KvK",
+            "construction_day": "5",
+            "research_day": "1",
+            "training_day": "3",
+            "slot_count": "48",
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code == 302
+    uid = resp.location.split("/success/")[1].split("?")[0]
+    secret = resp.location.split("secret=")[1]
+
+    # 1. Player Form: Day 1: Research -> Day 3: Troop Training -> Day 5: Construction
+    pf_html = client.get(f"/event/{uid}").get_data(as_text=True)
+    pos_res = pf_html.find("Day 1: Research")
+    pos_trn = pf_html.find("Day 3: Troop Training")
+    pos_con = pf_html.find("Day 5: Construction")
+    assert -1 not in (pos_res, pos_trn, pos_con)
+    assert pos_res < pos_trn < pos_con
+
+    # 2. Admin Dashboard: Research (Day 1) -> Training (Day 3) -> Construction (Day 5)
+    adm_html = client.get(f"/admin/{uid}?secret={secret}").get_data(as_text=True)
+    assert "Research (Day 1)" in adm_html
+    assert "Training (Day 3)" in adm_html
+    assert "Construction (Day 5)" in adm_html
+    assert (
+        adm_html.find('data-target="tab-research"')
+        < adm_html.find('data-target="tab-training"')
+        < adm_html.find('data-target="tab-construction"')
+    )
+
+    # 3. Public Schedule & Finalized Schedule
+    pub_html = client.get(f"/event/{uid}/schedule").get_data(as_text=True)
+    assert (
+        pub_html.find("Research (Day 1)")
+        < pub_html.find("Training (Day 3)")
+        < pub_html.find("Construction (Day 5)")
+    )
+
+    fin_html = client.get(f"/event/{uid}/finalized").get_data(as_text=True)
+    assert (
+        fin_html.find("Research (Day 1)")
+        < fin_html.find("Training (Day 3)")
+        < fin_html.find("Construction (Day 5)")
+    )
