@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import sqlite3
 import time
 
 import markdown
@@ -13,6 +14,7 @@ from flask import (
     render_template,
     request,
     send_from_directory,
+    session,
     url_for,
 )
 from werkzeug.utils import secure_filename
@@ -362,3 +364,84 @@ def public_schedule(event_uid):
         active_days=active_days,
         assignments=assignments,
     )
+
+
+@public_bp.route("/report/<token>")
+def report_thread(token: str):
+    """Display a unique tracking page for a submitted bug report, feature request, or translation issue."""
+    db = database.get_db()
+    db.row_factory = sqlite3.Row
+    report = db.execute(
+        """
+        SELECT id, public_token, COALESCE(report_type, 'translation') AS report_type,
+               lang, page_url, original_text, suggested_text, context_notes, status, created_at
+        FROM translation_reports
+        WHERE public_token = ?
+        """,
+        (token,),
+    ).fetchone()
+    if report is None:
+        return "Report not found", 404
+
+    comments = db.execute(
+        """
+        SELECT id, author_role, message, created_at
+        FROM report_comments
+        WHERE report_id = ?
+        ORDER BY created_at ASC, id ASC
+        """,
+        (report["id"],),
+    ).fetchall()
+
+    is_superadmin = session.get("is_superadmin") is True
+    return render_template(
+        "report_thread.html",
+        report=dict(report),
+        comments=[dict(c) for c in comments],
+        is_superadmin=is_superadmin,
+    )
+
+
+@public_bp.route("/report/<token>/comment", methods=["POST"])
+def add_report_comment(token: str):
+    """Post a follow-up message or admin update to a report thread."""
+    db = database.get_db()
+    db.row_factory = sqlite3.Row
+    report = db.execute(
+        "SELECT id, status FROM translation_reports WHERE public_token = ?",
+        (token,),
+    ).fetchone()
+    if report is None:
+        return "Report not found", 404
+
+    message = str(request.form.get("message") or "").strip()[:2000]
+    if not message:
+        return "Message cannot be empty", 400
+
+    is_superadmin = session.get("is_superadmin") is True
+    author_role = "admin" if is_superadmin else "reporter"
+
+    db.execute(
+        """
+        INSERT INTO report_comments (report_id, author_role, message)
+        VALUES (?, ?, ?)
+        """,
+        (report["id"], author_role, message),
+    )
+
+    if is_superadmin and request.form.get("mark_resolved") == "1":
+        db.execute(
+            "UPDATE translation_reports SET status = 'Resolved' WHERE id = ?",
+            (report["id"],),
+        )
+    elif not is_superadmin and report["status"] == "Resolved":
+        # Reopen when the original reporter posts a new follow-up so admins see it
+        db.execute(
+            "UPDATE translation_reports SET status = 'Open' WHERE id = ?",
+            (report["id"],),
+        )
+
+    db.commit()
+    audit_logger.info(f"FEEDBACK: New {author_role} comment on report #{report['id']}")
+
+    return redirect(url_for("public.report_thread", token=token))

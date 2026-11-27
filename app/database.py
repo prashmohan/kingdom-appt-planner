@@ -1,5 +1,6 @@
 import logging
 import os
+import secrets
 import sqlite3
 
 from flask import g
@@ -178,6 +179,7 @@ def init_db():
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS translation_reports (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
+            public_token TEXT,
             report_type TEXT DEFAULT 'translation',
             lang TEXT NOT NULL,
             page_url TEXT,
@@ -199,6 +201,46 @@ def init_db():
         except sqlite3.OperationalError as e:
             if "duplicate column name" not in str(e):
                 raise
+
+    if "public_token" not in tr_columns:
+        try:
+            cursor.execute(
+                "ALTER TABLE translation_reports ADD COLUMN public_token TEXT"
+            )
+        except sqlite3.OperationalError as e:
+            if "duplicate column name" not in str(e):
+                raise
+
+    # Backfill missing public tokens for any legacy reports
+    missing_token_rows = cursor.execute(
+        "SELECT id FROM translation_reports WHERE public_token IS NULL OR public_token = ''"
+    ).fetchall()
+    for row in missing_token_rows:
+        row_id = row[0]
+        token = secrets.token_urlsafe(12)
+        cursor.execute(
+            "UPDATE translation_reports SET public_token = ? WHERE id = ? AND (public_token IS NULL OR public_token = '')",
+            (token, row_id),
+        )
+
+    cursor.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_translation_reports_public_token ON translation_reports(public_token)"
+    )
+
+    # 5. Ensure 'report_comments' table exists for two-way follow-up threads on reports
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS report_comments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            report_id INTEGER NOT NULL,
+            author_role TEXT NOT NULL,
+            message TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (report_id) REFERENCES translation_reports (id) ON DELETE CASCADE
+        )
+    """)
+    cursor.execute(
+        "CREATE INDEX IF NOT EXISTS idx_report_comments_report_id ON report_comments(report_id, created_at)"
+    )
 
     db.commit()
 

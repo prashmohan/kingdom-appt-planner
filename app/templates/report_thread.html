@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="{{ current_lang }}" dir="{{ text_dir }}" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ t('report_thread_page_title', id=report.id) }}</title>
+    {% include 'analytics.html' %}
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    <script src="{{ url_for('static', filename='tailwind.js') }}"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        'kvk-gold': '#FBBF24',
+                        'kvk-blue': '#3B82F6',
+                        'kvk-gray': {
+                            700: '#374151',
+                            800: '#1F2937',
+                            900: '#111827',
+                        },
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-kvk-gray-900 text-gray-200 antialiased min-h-screen">
+    <div class="container mx-auto p-4 md:p-8 max-w-3xl">
+        {% include 'partials/_i18n_bar.html' %}
+
+        {% if is_superadmin %}
+        <div class="mb-6 bg-blue-950/50 border border-blue-500/40 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2 text-xs text-blue-200 font-semibold">
+                <span>🛡️</span>
+                <span>Superadmin Mode — Your replies will be marked as Developer / Admin.</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <form action="{{ url_for('superadmin.resolve_translation_report', report_id=report.id) }}" method="POST" class="inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="next" value="thread">
+                    <button type="submit" class="px-3 py-1 rounded-md text-xs font-bold transition-colors {% if report.status == 'Open' %}bg-emerald-600 hover:bg-emerald-500 text-white{% else %}bg-amber-600 hover:bg-amber-500 text-white{% endif %}">
+                        {% if report.status == 'Open' %}Mark Resolved{% else %}Reopen Report{% endif %}
+                    </button>
+                </form>
+                <a href="{{ url_for('superadmin.superadmin') }}" class="px-3 py-1 rounded-md text-xs font-semibold bg-kvk-gray-800 hover:bg-kvk-gray-700 text-gray-200 border border-kvk-gray-600 transition-colors">
+                    ← Superadmin
+                </a>
+            </div>
+        </div>
+        {% endif %}
+
+        <header class="text-center mb-6">
+            <h1 class="text-3xl md:text-4xl font-bold text-kvk-gold">{{ t('report_thread_heading') }}</h1>
+            <p class="text-sm text-gray-400 mt-1 font-mono" dir="ltr">#{{ report.id }}</p>
+        </header>
+
+        <!-- Bookmark / Copy URL Banner -->
+        <div class="mb-6 bg-kvk-gray-800/80 border border-kvk-gray-700 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p class="text-xs text-gray-300">
+                🔗 {{ t('report_thread_bookmark_banner') }}
+            </p>
+            <button type="button"
+                    id="copy-thread-url-btn"
+                    onclick="copyCurrentReportUrl(this)"
+                    class="flex-shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold bg-kvk-gray-700 hover:bg-kvk-gray-600 text-kvk-gold border border-kvk-gold/30 transition-colors">
+                {{ t('report_copy_link_btn') }}
+            </button>
+        </div>
+
+        <!-- Report Details Card -->
+        {% set rtype = report.report_type or 'translation' %}
+        <section class="bg-kvk-gray-800 border border-kvk-gray-700 rounded-xl shadow-lg p-6 mb-6 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-kvk-gray-700 pb-3">
+                <div class="flex flex-wrap items-center gap-2">
+                    {% if rtype == 'bug' %}
+                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-900/40 text-rose-300 border border-rose-700/40">
+                            {{ t('report_type_bug') }}
+                        </span>
+                    {% elif rtype == 'feature' %}
+                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-900/40 text-blue-300 border border-blue-700/40">
+                            {{ t('report_type_feature') }}
+                        </span>
+                    {% else %}
+                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-900/40 text-purple-300 border border-purple-700/40">
+                            {{ t('report_type_translation') }}
+                        </span>
+                    {% endif %}
+
+                    {% if report.status == 'Open' %}
+                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-900/40 text-amber-300 border border-amber-700/40">
+                            ● {{ t('report_thread_status_open') }}
+                        </span>
+                    {% else %}
+                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-900/40 text-emerald-300 border border-emerald-700/40">
+                            ✓ {{ t('report_thread_status_resolved') }}
+                        </span>
+                    {% endif %}
+                </div>
+                <div class="text-xs text-gray-400">
+                    <span>{{ t('report_thread_submitted_at') }}</span>
+                    <span class="font-mono text-gray-300" dir="ltr">{{ report.created_at }}</span>
+                </div>
+            </div>
+
+            <div>
+                <h2 class="text-xl font-bold text-gray-100 break-words">{{ report.original_text }}</h2>
+                <p class="mt-2 text-sm text-gray-300 whitespace-pre-wrap break-words">{{ report.suggested_text }}</p>
+            </div>
+
+            {% if report.context_notes %}
+            <div class="bg-kvk-gray-900/70 border border-kvk-gray-700 rounded-lg p-3">
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1">{{ t('report_field_context') }}</div>
+                <p class="text-xs text-gray-300 whitespace-pre-wrap break-words">{{ report.context_notes }}</p>
+            </div>
+            {% endif %}
+
+            {% if report.page_url %}
+            <div class="text-xs text-gray-400 flex items-center gap-1.5 flex-wrap">
+                <span>{{ t('report_thread_page_label') }}</span>
+                <code class="bg-kvk-gray-900 px-2 py-0.5 rounded text-gray-300 font-mono" dir="ltr">{{ report.page_url }}</code>
+            </div>
+            {% endif %}
+        </section>
+
+        <!-- Updates & Follow-Up Discussion -->
+        <section class="bg-kvk-gray-800 border border-kvk-gray-700 rounded-xl shadow-lg p-6 mb-6">
+            <h2 class="text-lg font-bold text-gray-100 mb-4 flex items-center gap-2">
+                <span>💬</span> {{ t('report_thread_updates_heading') }}
+                <span class="bg-kvk-gray-700 text-gray-300 text-xs px-2 py-0.5 rounded-full font-semibold">
+                    {{ comments|length }}
+                </span>
+            </h2>
+
+            {% if comments %}
+                <div class="space-y-3 mb-6">
+                    {% for c in comments %}
+                        {% if c.author_role == 'admin' %}
+                        <div class="rounded-xl p-4 bg-blue-950/40 border border-kvk-gold/40">
+                            <div class="flex items-center justify-between gap-2 mb-1.5">
+                                <span class="inline-flex items-center gap-1.5 text-xs font-bold text-kvk-gold">
+                                    <span>🛡️</span> {{ t('report_thread_author_admin') }}
+                                </span>
+                                <span class="text-[11px] font-mono text-gray-400" dir="ltr">{{ c.created_at }} UTC</span>
+                            </div>
+                            <p class="text-sm text-gray-100 whitespace-pre-wrap break-words">{{ c.message }}</p>
+                        </div>
+                        {% else %}
+                        <div class="rounded-xl p-4 bg-kvk-gray-900/80 border border-kvk-gray-700">
+                            <div class="flex items-center justify-between gap-2 mb-1.5">
+                                <span class="inline-flex items-center gap-1.5 text-xs font-bold text-gray-300">
+                                    <span>👤</span> {{ t('report_thread_author_reporter') }}
+                                </span>
+                                <span class="text-[11px] font-mono text-gray-500" dir="ltr">{{ c.created_at }} UTC</span>
+                            </div>
+                            <p class="text-sm text-gray-200 whitespace-pre-wrap break-words">{{ c.message }}</p>
+                        </div>
+                        {% endif %}
+                    {% endfor %}
+                </div>
+            {% else %}
+                <p class="text-sm text-gray-400 italic mb-6 py-4 text-center bg-kvk-gray-900/50 rounded-lg border border-kvk-gray-700/60">
+                    {{ t('report_thread_no_comments') }}
+                </p>
+            {% endif %}
+
+            <!-- Reply Form -->
+            <form action="{{ url_for('public.add_report_comment', token=report.public_token) }}" method="POST" class="space-y-3 border-t border-kvk-gray-700 pt-4">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div>
+                    <label for="comment-message" class="block text-xs font-semibold text-gray-300 mb-1.5">
+                        {{ t('report_thread_reply_label') }}
+                    </label>
+                    <textarea id="comment-message"
+                              name="message"
+                              rows="3"
+                              required
+                              maxlength="2000"
+                              placeholder="{{ t('report_thread_reply_placeholder') }}"
+                              class="w-full bg-kvk-gray-900 border border-kvk-gray-700 rounded-lg text-sm text-gray-200 px-3 py-2 focus:border-kvk-gold focus:ring-1 focus:ring-kvk-gold"></textarea>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    {% if is_superadmin %}
+                    <label class="inline-flex items-center gap-2 text-xs text-gray-300 cursor-pointer">
+                        <input type="checkbox" name="mark_resolved" value="1" class="rounded bg-kvk-gray-900 border-kvk-gray-600 text-emerald-500 focus:ring-emerald-500">
+                        <span>Mark report as Resolved with this update</span>
+                    </label>
+                    {% else %}
+                    <span></span>
+                    {% endif %}
+                    <button type="submit" class="px-5 py-2 rounded-lg text-xs font-bold bg-kvk-gold text-kvk-gray-900 hover:bg-amber-400 transition-colors shadow-sm">
+                        {{ t('report_thread_reply_btn') }}
+                    </button>
+                </div>
+            </form>
+        </section>
+
+        <div class="text-center mt-6">
+            <a href="{{ url_for('public.index') }}" class="text-kvk-gold hover:underline text-sm font-medium">
+                {{ t('sub_success_home_link') }}
+            </a>
+        </div>
+    </div>
+
+    <script>
+        function copyCurrentReportUrl(btn) {
+            const url = window.location.href;
+            const copiedText = {{ t('report_copied_btn')|tojson }};
+            const origText = {{ t('report_copy_link_btn')|tojson }};
+
+            const finish = () => {
+                btn.textContent = copiedText;
+                setTimeout(() => { btn.textContent = origText; }, 1800);
+            };
+
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(url).then(finish).catch(() => fallbackCopy(url, finish));
+            } else {
+                fallbackCopy(url, finish);
+            }
+        }
+
+        function fallbackCopy(text, onDone) {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand('copy'); } catch (e) {}
+            document.body.removeChild(ta);
+            onDone();
+        }
+    </script>
+</body>
+</html>

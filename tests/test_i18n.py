@@ -265,3 +265,101 @@ def test_translation_report_submission_and_superadmin_management(client, app):
     )
     assert del_resp.status_code == 200
     assert "ذهب حقيقي" not in del_resp.get_data(as_text=True)
+
+
+def test_report_unique_url_and_two_way_thread(client, app):
+    """Verify unique tracking URL generation, reporter replies, superadmin updates, and auto-reopen."""
+    app.config["SUPERADMIN_SECRET"] = "super_secret_thread_test"
+
+    # 1. Reporter submits a bug report and receives a unique token & report_url
+    resp = client.post(
+        "/api/feedback",
+        json={
+            "report_type": "bug",
+            "lang": "en",
+            "page_url": "/event/my-kvk",
+            "title": "Cannot submit on iOS",
+            "description": "Submit button does not respond on iOS 18",
+        },
+    )
+    assert resp.status_code == 201
+    payload = resp.get_json()
+    assert payload["token"]
+    assert payload["report_url"] == f"/report/{payload['token']}"
+    token = payload["token"]
+    report_url = payload["report_url"]
+
+    # 2. Invalid token returns 404
+    assert client.get("/report/nonexistent_token_xyz").status_code == 404
+    assert (
+        client.post(
+            "/report/nonexistent_token_xyz/comment", data={"message": "hello"}
+        ).status_code
+        == 404
+    )
+
+    # 3. Reporter opens the unique report page and posts a follow-up comment
+    page_resp = client.get(report_url)
+    assert page_resp.status_code == 200
+    html = page_resp.get_data(as_text=True)
+    assert "Cannot submit on iOS" in html
+    assert "No updates yet." in html
+
+    # Empty message returns 400
+    assert (
+        client.post(f"{report_url}/comment", data={"message": "   "}).status_code == 400
+    )
+
+    c1 = client.post(
+        f"{report_url}/comment",
+        data={"message": "It happens specifically in Safari private mode."},
+        follow_redirects=True,
+    )
+    assert c1.status_code == 200
+    c1_html = c1.get_data(as_text=True)
+    assert "It happens specifically in Safari private mode." in c1_html
+    assert "Reporter" in c1_html
+
+    # 4. Superadmin sees thread link & comment count in /superadmin, then replies & resolves from thread
+    admin_client = app.test_client()
+    sa_resp = admin_client.get(
+        "/superadmin?secret=super_secret_thread_test", follow_redirects=True
+    )
+    assert sa_resp.status_code == 200
+    sa_html = sa_resp.get_data(as_text=True)
+    assert report_url in sa_html
+
+    # Superadmin posts an update and marks resolved in one action
+    c2 = admin_client.post(
+        f"{report_url}/comment",
+        data={
+            "message": "Fixed in latest deployment! Can you please verify?",
+            "mark_resolved": "1",
+        },
+        follow_redirects=True,
+    )
+    assert c2.status_code == 200
+    c2_html = c2.get_data(as_text=True)
+    assert "Fixed in latest deployment! Can you please verify?" in c2_html
+    assert "Developer / Admin" in c2_html
+    assert "✓ Resolved" in c2_html
+
+    # 5. Reporter replies again after resolution -> report automatically reopens to 'Open'
+    c3 = client.post(
+        f"{report_url}/comment",
+        data={"message": "Tested again, still seeing an issue on iPad!"},
+        follow_redirects=True,
+    )
+    assert c3.status_code == 200
+    c3_html = c3.get_data(as_text=True)
+    assert "Tested again, still seeing an issue on iPad!" in c3_html
+    assert "● Open" in c3_html
+
+    # 6. Superadmin toggles status directly from thread page (next=thread redirects back to thread)
+    toggle_resp = admin_client.post(
+        f"/superadmin/translation_reports/{payload['id']}/resolve",
+        data={"next": "thread"},
+        follow_redirects=False,
+    )
+    assert toggle_resp.status_code == 302
+    assert f"/report/{token}" in toggle_resp.headers["Location"]

@@ -158,12 +158,29 @@ def submit_translation_report():
         )
 
     db = database.get_db()
+    while True:
+        public_token = secrets.token_urlsafe(12)
+        exists = db.execute(
+            "SELECT 1 FROM translation_reports WHERE public_token = ?",
+            (public_token,),
+        ).fetchone()
+        if not exists:
+            break
+
     cursor = db.execute(
         """
-        INSERT INTO translation_reports (report_type, lang, page_url, original_text, suggested_text, context_notes)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO translation_reports (public_token, report_type, lang, page_url, original_text, suggested_text, context_notes)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
-        (report_type, lang, page_url, original_text, suggested_text, context_notes),
+        (
+            public_token,
+            report_type,
+            lang,
+            page_url,
+            original_text,
+            suggested_text,
+            context_notes,
+        ),
     )
     db.commit()
 
@@ -171,7 +188,16 @@ def submit_translation_report():
         f"FEEDBACK: Report #{cursor.lastrowid} ({report_type}) submitted for lang={lang}"
     )
 
+    report_url = url_for("public.report_thread", token=public_token)
     return (
-        jsonify({"status": "ok", "id": cursor.lastrowid, "report_type": report_type}),
+        jsonify(
+            {
+                "status": "ok",
+                "id": cursor.lastrowid,
+                "report_type": report_type,
+                "token": public_token,
+                "report_url": report_url,
+            }
+        ),
         201,
     )

@@ -40,10 +40,21 @@ def superadmin():
         slot_labels = generate_slot_labels(49)
         reports_rows = db.execute(
             """
-            SELECT id, COALESCE(report_type, 'translation') AS report_type, lang, page_url,
-                   original_text, suggested_text, context_notes, status, created_at
-            FROM translation_reports
-            ORDER BY CASE WHEN status = 'Open' THEN 0 ELSE 1 END, created_at DESC
+            SELECT r.id, r.public_token, COALESCE(r.report_type, 'translation') AS report_type,
+                   r.lang, r.page_url, r.original_text, r.suggested_text, r.context_notes,
+                   r.status, r.created_at,
+                   COUNT(c.id) AS comment_count,
+                   (
+                       SELECT rc.author_role
+                       FROM report_comments rc
+                       WHERE rc.report_id = r.id
+                       ORDER BY rc.created_at DESC, rc.id DESC
+                       LIMIT 1
+                   ) AS last_comment_role
+            FROM translation_reports r
+            LEFT JOIN report_comments c ON c.report_id = r.id
+            GROUP BY r.id
+            ORDER BY CASE WHEN r.status = 'Open' THEN 0 ELSE 1 END, r.created_at DESC
             """
         ).fetchall()
         translation_reports = [dict(r) for r in reports_rows]
@@ -69,17 +80,20 @@ def superadmin():
 def resolve_translation_report(report_id: int):
     db = database.get_db()
     row = db.execute(
-        "SELECT status FROM translation_reports WHERE id = ?", (report_id,)
+        "SELECT status, public_token FROM translation_reports WHERE id = ?",
+        (report_id,),
     ).fetchone()
     if row is None:
         return "Report not found", 404
-    current_status = row[0]
+    current_status, public_token = row[0], row[1]
     new_status = "Resolved" if current_status == "Open" else "Open"
     db.execute(
         "UPDATE translation_reports SET status = ? WHERE id = ?",
         (new_status, report_id),
     )
     db.commit()
+    if request.form.get("next") == "thread" and public_token:
+        return redirect(url_for("public.report_thread", token=public_token))
     range_param = request.args.get("range", "all")
     return redirect(url_for("superadmin.superadmin", range=range_param))
 

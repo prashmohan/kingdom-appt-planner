@@ -46,6 +46,7 @@ RESERVED_SLUGS: set[str] = {
     "submission-success",
     "favicon.ico",
     "superadmin",
+    "report",
 }
 
 
