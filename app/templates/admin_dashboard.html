@@ -282,8 +282,8 @@
                         <tbody>
                             {% for sub in submissions_by_day[day] %}
                                 {% set assignment = assignments_by_sub_id.get((sub.day_type, sub.player_id)) %}
-                                <tr class="border-b border-kvk-gray-700 cursor-pointer hover:bg-kvk-gray-700/30 transition-colors" onclick="toggleSubmissionShelf(event, '{{ sub.id }}')">
-                                    <td class="px-4 py-3 whitespace-nowrap text-gray-200">
+                                <tr class="border-b border-kvk-gray-700 cursor-pointer hover:bg-kvk-gray-700/30 transition-colors" data-shelf-id="shelf-{{ sub.id }}" onclick="toggleSubmissionShelf(event, '{{ sub.id }}')">
+                                    <td class="px-4 py-3 whitespace-nowrap text-gray-200" data-value="{{ sub.player_name }}">
                                         <div class="flex items-center gap-3">
                                             <div class="w-8 h-8 rounded-full bg-kvk-gray-900 border border-kvk-gray-700 overflow-hidden flex-shrink-0">
                                                 {% if sub.avatar_url %}
@@ -313,7 +313,7 @@
                                             {% endif %}
                                         </div>
                                     </td>
-                                    <td class="px-4 py-3 whitespace-nowrap text-gray-300">
+                                    <td class="px-4 py-3 whitespace-nowrap text-gray-300" data-value="{{ sub.alliance_name or '' }}">
                                         <form action="{{ url_for('admin.update_alliance', event_uid=event.uid) }}" method="POST" class="flex items-center gap-1">
                                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                             <input type="hidden" name="secret" value="{{ secret }}">
@@ -332,7 +332,7 @@
                                             {{ "%.0f"|format(sub.resources) }}
                                         </span>
                                     </td>
-                                    <td class="px-4 py-3 whitespace-nowrap text-gray-300">{{ t('status_' ~ sub.status) }}</td>
+                                    <td class="px-4 py-3 whitespace-nowrap text-gray-300" data-value="{{ sub.status }}">{{ t('status_' ~ sub.status) }}</td>
                                     <td class="px-4 py-3 whitespace-nowrap">
                                         {% if assignment %}
                                             <div class="flex items-center gap-2">
@@ -463,70 +463,95 @@
         }
     }
 
+    function getCellSearchText(td) {
+        if (!td) return '';
+        const parts = [td.textContent || td.innerText || ''];
+        if (td.dataset && td.dataset.value) {
+            parts.push(td.dataset.value);
+        }
+        td.querySelectorAll('input[type="text"], input:not([type]), select').forEach(el => {
+            if (el.value) parts.push(el.value);
+        });
+        return parts.join(' ');
+    }
+
+    function getCellSortValue(td) {
+        if (!td) return '';
+        const textInput = td.querySelector('input[type="text"]');
+        if (textInput) {
+            return (textInput.value || '').trim();
+        }
+        if (td.dataset && td.dataset.value !== undefined) {
+            return String(td.dataset.value).trim();
+        }
+        return (td.textContent || td.innerText || '').trim();
+    }
+
     function filterTable(input, tableId) {
-        const filter = input.value.toUpperCase();
+        const filter = (input.value || '').trim().toUpperCase();
         const table = document.getElementById(tableId);
-        const tr = table.getElementsByTagName("tr");
-        for (let i = 1; i < tr.length; i++) {
-            let found = false;
-            const td = tr[i].getElementsByTagName("td");
-            for (let j = 0; j < td.length; j++) {
-                if (td[j]) {
-                    const txtValue = td[j].textContent || td[j].innerText;
-                    if (txtValue.toUpperCase().indexOf(filter) > -1) {
+        if (!table || !table.tBodies.length) return;
+        const tbody = table.tBodies[0];
+        const rows = Array.from(tbody.children).filter(
+            row => row.tagName === 'TR' && !row.id.startsWith('shelf-')
+        );
+
+        rows.forEach(row => {
+            let found = !filter;
+            if (!found) {
+                const cells = row.getElementsByTagName('td');
+                for (let j = 0; j < cells.length; j++) {
+                    if (getCellSearchText(cells[j]).toUpperCase().indexOf(filter) > -1) {
                         found = true;
                         break;
                     }
                 }
             }
-            tr[i].style.display = found ? "" : "none";
-        }
+            row.style.display = found ? '' : 'none';
+            if (!found && row.dataset.shelfId) {
+                const shelf = document.getElementById(row.dataset.shelfId);
+                if (shelf) shelf.classList.add('hidden');
+            }
+        });
     }
 
     function sortTable(tableId, n, isNumeric = false) {
         const table = document.getElementById(tableId);
-        let switching = true;
-        let dir = "asc";
-        let switchcount = 0;
-        while (switching) {
-            switching = false;
-            const rows = table.rows;
-            for (var i = 1; i < (rows.length - 1); i++) {
-                var shouldSwitch = false;
-                const x = rows[i].getElementsByTagName("TD")[n];
-                const y = rows[i + 1].getElementsByTagName("TD")[n];
-                
-                let xVal = x.dataset.value || x.innerHTML.toLowerCase();
-                let yVal = y.dataset.value || y.innerHTML.toLowerCase();
-                
-                if (isNumeric) {
-                    xVal = parseFloat(xVal) || 0;
-                    yVal = parseFloat(yVal) || 0;
-                }
+        if (!table || !table.tBodies.length) return;
+        const tbody = table.tBodies[0];
 
-                if (dir == "asc") {
-                    if (xVal > yVal) {
-                        shouldSwitch = true;
-                        break;
-                    }
-                } else if (dir == "desc") {
-                    if (xVal < yVal) {
-                        shouldSwitch = true;
-                        break;
-                    }
-                }
-            }
-            if (shouldSwitch) {
-                rows[i].parentNode.insertBefore(rows[i + 1], rows[i]);
-                switching = true;
-                switchcount++;
+        const prevCol = table.dataset.sortCol;
+        const prevDir = table.dataset.sortDir || 'asc';
+        const dir = (prevCol === String(n) && prevDir === 'asc') ? 'desc' : 'asc';
+        table.dataset.sortCol = String(n);
+        table.dataset.sortDir = dir;
+
+        const items = Array.from(tbody.children)
+            .filter(row => row.tagName === 'TR' && !row.id.startsWith('shelf-'))
+            .map(row => ({
+                row,
+                shelf: row.dataset.shelfId ? document.getElementById(row.dataset.shelfId) : null
+            }));
+
+        items.sort((a, b) => {
+            const cellA = a.row.getElementsByTagName('td')[n];
+            const cellB = b.row.getElementsByTagName('td')[n];
+            const rawA = getCellSortValue(cellA);
+            const rawB = getCellSortValue(cellB);
+
+            let cmp;
+            if (isNumeric) {
+                cmp = (parseFloat(rawA) || 0) - (parseFloat(rawB) || 0);
             } else {
-                if (switchcount == 0 && dir == "asc") {
-                    dir = "desc";
-                    switching = true;
-                }
+                cmp = rawA.localeCompare(rawB, undefined, { numeric: true, sensitivity: 'base' });
             }
-        }
+            return dir === 'asc' ? cmp : -cmp;
+        });
+
+        items.forEach(({ row, shelf }) => {
+            tbody.appendChild(row);
+            if (shelf) tbody.appendChild(shelf);
+        });
     }
 
     function activateTab(tab) {

@@ -3393,3 +3393,31 @@ def test_submit_multiple_backpack_screenshots(client, app):
         pf_html = client.get(f"/event/{uid}").get_data(as_text=True)
         assert 'id="backpack_screenshot"' in pf_html
         assert "multiple" in pf_html
+
+
+def test_admin_submissions_table_alliance_sort_and_filter_attributes(client):
+    """Regression test for #17: Submissions table exposes data-value for alliance/player/status and pairs shelf rows."""
+    resp = client.post(
+        "/create", data={"event_name": "Sort Filter Event"}, follow_redirects=False
+    )
+    uid = resp.location.split("/success/")[1].split("?")[0]
+    secret = resp.location.split("secret=")[1]
+
+    client.post(
+        f"/event/{uid}/submit",
+        data={
+            "player_id": "9001",
+            "player_name": "AlphaPlayer",
+            "alliance_name": "TWN",
+            "speedups-construction": "100",
+            "slots-construction": "[0]",
+        },
+    )
+
+    adm_html = client.get(f"/admin/{uid}?secret={secret}").get_data(as_text=True)
+    assert f'data-shelf-id="shelf-{uid}_9001_construction"' in adm_html
+    assert 'data-value="AlphaPlayer"' in adm_html
+    assert 'data-value="TWN"' in adm_html
+    assert 'data-value="Pending"' in adm_html
+    assert "getCellSortValue" in adm_html
+    assert "getCellSearchText" in adm_html
