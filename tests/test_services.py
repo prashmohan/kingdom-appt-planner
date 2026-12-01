@@ -1,5 +1,7 @@
 """Unit tests for app/services.py."""
 
+from unittest.mock import MagicMock, patch
+
 from app import database, services
 
 
@@ -90,3 +92,41 @@ def test_submit_route_event_not_found(client):
         },
     )
     assert resp.status_code == 404
+
+
+def test_fetch_player_info_caching_and_rate_limit():
+    services.clear_player_cache()
+
+    # 1. Successful lookup is cached so second call does not hit requests.get again
+    with patch("requests.get") as mock_get:
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {
+            "ok": True,
+            "player": {
+                "nick_name": "CachedHero",
+                "avatar_url": "https://example.com/a.png",
+                "alliance": {"abbr": "KVK"},
+            },
+        }
+        mock_get.return_value = mock_resp
+
+        first = services.fetch_player_info("12877001")
+        second = services.fetch_player_info("12877001")
+        assert first == second
+        assert first["nickname"] == "CachedHero"
+        assert mock_get.call_count == 1
+
+    # 2. 429 Too Many Requests activates cooldown and prevents immediate repeat HTTP calls
+    services.clear_player_cache()
+    with patch("requests.get") as mock_get:
+        mock_429 = MagicMock()
+        mock_429.status_code = 429
+        mock_429.headers = {"Retry-After": "15"}
+        mock_get.return_value = mock_429
+
+        assert services.fetch_player_info("11111") is None
+        assert services.is_player_api_rate_limited() is True
+        # Subsequent lookup for another player skips HTTP call while in cooldown
+        assert services.fetch_player_info("22222") is None
+        assert mock_get.call_count == 1

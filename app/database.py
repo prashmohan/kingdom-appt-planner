@@ -14,8 +14,11 @@ def get_db():
     db = getattr(g, "_database", None)
     if db is None:
         db = g._database = sqlite3.connect(DATABASE_PATH, timeout=30.0)
+        # Wait up to 30s on SQLite lock contention before raising OperationalError
+        db.execute("PRAGMA busy_timeout = 30000")
         # Enable WAL mode for significantly better concurrency
         db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA synchronous=NORMAL")
         # Enforce foreign key constraints
         db.execute("PRAGMA foreign_keys = ON")
     return db

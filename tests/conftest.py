@@ -3,13 +3,14 @@ import tempfile
 
 import pytest
 
-from app import create_app, database
+from app import create_app, database, services
 from config import Config
 
 
 @pytest.fixture(autouse=True)
 def setup_test_config(monkeypatch):
     monkeypatch.setattr(Config, "MIGHTPULSE_API_KEY", "test-mock-api-key")
+    services.clear_player_cache()
 
 
 @pytest.fixture

@@ -3,6 +3,8 @@
 import json
 import logging
 import sqlite3
+import threading
+import time
 from typing import Any
 
 import requests
@@ -11,9 +13,37 @@ from config import Config
 
 from .utils import validate_safe_url
 
+_PLAYER_CACHE_TTL = 900.0  # 15 minutes
+_PLAYER_CACHE_MAX_SIZE = 2000
+_DEFAULT_RATE_LIMIT_COOLDOWN = 30.0
+
+_cache_lock = threading.Lock()
+_player_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+_rate_limited_until: float = 0.0
+
+
+def clear_player_cache() -> None:
+    """Clear the in-memory player lookup cache and rate-limit cooldown."""
+    global _rate_limited_until
+    with _cache_lock:
+        _player_cache.clear()
+        _rate_limited_until = 0.0
+
+
+def is_player_api_rate_limited() -> bool:
+    """Return True if MightPulse API recently returned 429 and is in cooldown."""
+    with _cache_lock:
+        return time.monotonic() < _rate_limited_until
+
 
 def fetch_player_info(fid: str) -> dict | None:
-    """Fetch player nickname, avatar_url, and alliance abbreviation from MightPulse API."""
+    """Fetch player nickname, avatar_url, and alliance abbreviation from MightPulse API.
+
+    Uses a bounded in-memory TTL cache and honors 429 rate-limit cooldowns to avoid
+    exhausting external API quotas during bulk refreshes.
+    """
+    global _rate_limited_until
+
     if not Config.MIGHTPULSE_API_KEY:
         logging.getLogger("audit").warning("MIGHTPULSE_API_KEY is not configured.")
         return None
@@ -21,6 +51,16 @@ def fetch_player_info(fid: str) -> dict | None:
     fid_str = str(fid).strip()
     if not fid_str.isdigit():
         return None
+
+    now = time.monotonic()
+    with _cache_lock:
+        cached = _player_cache.get(fid_str)
+        if cached and now < cached[0]:
+            return dict(cached[1])
+        if cached:
+            _player_cache.pop(fid_str, None)
+        if now < _rate_limited_until:
+            return None
 
     base_url = (Config.MIGHTPULSE_BASE_URL or "https://api.mightpulse.com/v1").rstrip(
         "/"
@@ -48,14 +88,36 @@ def fetch_player_info(fid: str) -> dict | None:
                     else ""
                 )
 
-                return {
+                result = {
                     "nickname": nickname,
                     "avatar_url": avatar_url,
                     "alliance": alliance_abbr,
                 }
+                with _cache_lock:
+                    if len(_player_cache) >= _PLAYER_CACHE_MAX_SIZE:
+                        oldest_key = next(iter(_player_cache))
+                        _player_cache.pop(oldest_key, None)
+                    _player_cache[fid_str] = (
+                        time.monotonic() + _PLAYER_CACHE_TTL,
+                        result,
+                    )
+                return dict(result)
         elif resp.status_code == 404:
             logging.getLogger("audit").info(
                 f"MightPulse API: Player {fid_str} not found (404)."
+            )
+        elif resp.status_code == 429:
+            retry_after = _DEFAULT_RATE_LIMIT_COOLDOWN
+            try:
+                raw_retry = resp.headers.get("Retry-After") if resp.headers else None
+                if raw_retry:
+                    retry_after = max(5.0, min(float(raw_retry), 120.0))
+            except (ValueError, TypeError):
+                retry_after = _DEFAULT_RATE_LIMIT_COOLDOWN
+            with _cache_lock:
+                _rate_limited_until = time.monotonic() + retry_after
+            logging.getLogger("audit").warning(
+                f"MightPulse API returned status 429 for player {fid_str}; pausing lookups for {retry_after:.0f}s."
             )
         else:
             logging.getLogger("audit").warning(

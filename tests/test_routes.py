@@ -3421,3 +3421,54 @@ def test_admin_submissions_table_alliance_sort_and_filter_attributes(client):
     assert 'data-value="Pending"' in adm_html
     assert "getCellSortValue" in adm_html
     assert "getCellSearchText" in adm_html
+
+
+def test_refresh_players_stops_on_rate_limit_without_holding_db_lock(client, app):
+    """Verify refresh_players commits fetched players and stops cleanly when MightPulse returns 429."""
+    resp = client.post(
+        "/create", data={"event_name": "Rate Limit Refresh"}, follow_redirects=False
+    )
+    uid = resp.location.split("/success/")[1].split("?")[0]
+    secret = resp.location.split("secret=")[1]
+
+    for pid in ("1001", "1002", "1003"):
+        client.post(
+            f"/event/{uid}/submit",
+            data={
+                "player_id": pid,
+                "player_name": f"Old_{pid}",
+                "alliance_name": "A",
+                "speedups-construction": "10",
+                "slots-construction": "[0]",
+            },
+        )
+
+    ok_resp = MagicMock()
+    ok_resp.status_code = 200
+    ok_resp.json.return_value = {
+        "ok": True,
+        "player": {"nick_name": "New_1001", "avatar_url": None, "alliance": None},
+    }
+    rl_resp = MagicMock()
+    rl_resp.status_code = 429
+    rl_resp.headers = {"Retry-After": "15"}
+
+    with patch("requests.get", side_effect=[ok_resp, rl_resp]) as mock_get:
+        res = client.post(
+            f"/admin/{uid}/refresh_players",
+            data={"secret": secret},
+            follow_redirects=True,
+        )
+        assert res.status_code == 200
+        html = res.get_data(as_text=True)
+        assert "Paused early due to external API rate limits" in html
+        # Stopped after player 2 hit 429 instead of calling player 3
+        assert mock_get.call_count == 2
+
+    with app.app_context():
+        db = database.get_db()
+        row = db.execute(
+            "SELECT player_name FROM submissions WHERE event_uid = ? AND player_id = '1001'",
+            (uid,),
+        ).fetchone()
+        assert row[0] == "New_1001"
