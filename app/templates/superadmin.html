@@ -551,6 +551,30 @@
                     </tbody>
                 </table>
             </div>
+
+            <!-- Events Pagination Bar -->
+            <div id="events-pagination" class="mt-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-400">
+                <div class="flex items-center gap-3">
+                    <span id="events-page-summary">Showing 0 of 0 events</span>
+                    <label class="inline-flex items-center gap-1.5">
+                        <span>Per page:</span>
+                        <select id="events-page-size" class="bg-kvk-gray-900 border border-kvk-gray-700 rounded-md px-2 py-1 text-xs text-gray-200 focus:outline-none focus:border-kvk-gold">
+                            <option value="10">10</option>
+                            <option value="15" selected>15</option>
+                            <option value="25">25</option>
+                            <option value="50">50</option>
+                            <option value="100">100</option>
+                        </select>
+                    </label>
+                </div>
+                <div class="inline-flex items-center gap-1.5">
+                    <button type="button" id="events-first-btn" onclick="goEventsPage(1)" class="px-2.5 py-1 rounded-md bg-kvk-gray-900 border border-kvk-gray-700 text-gray-300 hover:border-kvk-gold hover:text-kvk-gold disabled:opacity-40 disabled:cursor-not-allowed transition-colors">« First</button>
+                    <button type="button" id="events-prev-btn" onclick="goEventsPage(eventsCurrentPage - 1)" class="px-2.5 py-1 rounded-md bg-kvk-gray-900 border border-kvk-gray-700 text-gray-300 hover:border-kvk-gold hover:text-kvk-gold disabled:opacity-40 disabled:cursor-not-allowed transition-colors">‹ Prev</button>
+                    <span id="events-page-indicator" class="px-2.5 py-1 font-semibold text-gray-200">Page 1 of 1</span>
+                    <button type="button" id="events-next-btn" onclick="goEventsPage(eventsCurrentPage + 1)" class="px-2.5 py-1 rounded-md bg-kvk-gray-900 border border-kvk-gray-700 text-gray-300 hover:border-kvk-gold hover:text-kvk-gold disabled:opacity-40 disabled:cursor-not-allowed transition-colors">Next ›</button>
+                    <button type="button" id="events-last-btn" onclick="goEventsPage(eventsTotalPages)" class="px-2.5 py-1 rounded-md bg-kvk-gray-900 border border-kvk-gray-700 text-gray-300 hover:border-kvk-gold hover:text-kvk-gold disabled:opacity-40 disabled:cursor-not-allowed transition-colors">Last »</button>
+                </div>
+            </div>
         </section>
 
         <!-- 4. User Feedback, Bug Reports & Translation Issues Directory -->
@@ -694,8 +718,35 @@
                                 </td>
                             </tr>
                         {% endif %}
+                        <tr id="feedback-no-results" class="hidden">
+                            <td colspan="7" class="text-center py-8 text-gray-500 text-sm italic">
+                                No reports in this category.
+                            </td>
+                        </tr>
                     </tbody>
                 </table>
+            </div>
+
+            <!-- Feedback Pagination Bar -->
+            <div id="feedback-pagination" class="mt-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-400">
+                <div class="flex items-center gap-3">
+                    <span id="feedback-page-summary">Showing 0 of 0 reports</span>
+                    <label class="inline-flex items-center gap-1.5">
+                        <span>Per page:</span>
+                        <select id="feedback-page-size" class="bg-kvk-gray-900 border border-kvk-gray-700 rounded-md px-2 py-1 text-xs text-gray-200 focus:outline-none focus:border-kvk-gold">
+                            <option value="10" selected>10</option>
+                            <option value="25">25</option>
+                            <option value="50">50</option>
+                        </select>
+                    </label>
+                </div>
+                <div class="inline-flex items-center gap-1.5">
+                    <button type="button" id="feedback-first-btn" onclick="goFeedbackPage(1)" class="px-2.5 py-1 rounded-md bg-kvk-gray-900 border border-kvk-gray-700 text-gray-300 hover:border-kvk-gold hover:text-kvk-gold disabled:opacity-40 disabled:cursor-not-allowed transition-colors">« First</button>
+                    <button type="button" id="feedback-prev-btn" onclick="goFeedbackPage(feedbackCurrentPage - 1)" class="px-2.5 py-1 rounded-md bg-kvk-gray-900 border border-kvk-gray-700 text-gray-300 hover:border-kvk-gold hover:text-kvk-gold disabled:opacity-40 disabled:cursor-not-allowed transition-colors">‹ Prev</button>
+                    <span id="feedback-page-indicator" class="px-2.5 py-1 font-semibold text-gray-200">Page 1 of 1</span>
+                    <button type="button" id="feedback-next-btn" onclick="goFeedbackPage(feedbackCurrentPage + 1)" class="px-2.5 py-1 rounded-md bg-kvk-gray-900 border border-kvk-gray-700 text-gray-300 hover:border-kvk-gold hover:text-kvk-gold disabled:opacity-40 disabled:cursor-not-allowed transition-colors">Next ›</button>
+                    <button type="button" id="feedback-last-btn" onclick="goFeedbackPage(feedbackTotalPages)" class="px-2.5 py-1 rounded-md bg-kvk-gray-900 border border-kvk-gray-700 text-gray-300 hover:border-kvk-gold hover:text-kvk-gold disabled:opacity-40 disabled:cursor-not-allowed transition-colors">Last »</button>
+                </div>
             </div>
         </section>
     </main>
@@ -775,53 +826,110 @@
             }, 2500);
         }
 
-        // 3. Real-Time Client-Side Search
+        // 3. Real-Time Client-Side Search + Pagination for Events Table
         const searchInput = document.getElementById('event-search-input');
         const clearBtn = document.getElementById('clear-search-btn');
+        const eventsPageSizeSelect = document.getElementById('events-page-size');
+        let eventsCurrentPage = 1;
+        let eventsTotalPages = 1;
+
+        function renderEventsTable() {
+            const query = searchInput ? searchInput.value.trim().toLowerCase() : '';
+            const rows = Array.from(document.querySelectorAll('#events-tbody tr.event-row'));
+            const noResultsRow = document.getElementById('no-search-results');
+            const termDisplay = document.getElementById('search-term-display');
+            const paginationBar = document.getElementById('events-pagination');
+            const pageSize = eventsPageSizeSelect ? (parseInt(eventsPageSizeSelect.value, 10) || 15) : 15;
+
+            if (clearBtn) {
+                if (query.length > 0) {
+                    clearBtn.classList.remove('hidden');
+                } else {
+                    clearBtn.classList.add('hidden');
+                }
+            }
+
+            const matchingRows = rows.filter(row => {
+                if (!query) return true;
+                const name = row.getAttribute('data-name') || '';
+                const uid = row.getAttribute('data-uid') || '';
+                const server = row.getAttribute('data-server') || '';
+                return name.includes(query) || uid.includes(query) || server.includes(query);
+            });
+
+            const total = matchingRows.length;
+            eventsTotalPages = Math.max(1, Math.ceil(total / pageSize));
+            if (eventsCurrentPage > eventsTotalPages) eventsCurrentPage = eventsTotalPages;
+            if (eventsCurrentPage < 1) eventsCurrentPage = 1;
+
+            const startIdx = (eventsCurrentPage - 1) * pageSize;
+            const endIdx = Math.min(startIdx + pageSize, total);
+            const visibleSet = new Set(matchingRows.slice(startIdx, endIdx));
+
+            rows.forEach(row => {
+                row.style.display = visibleSet.has(row) ? '' : 'none';
+            });
+
+            if (noResultsRow) {
+                if (total === 0 && rows.length > 0) {
+                    noResultsRow.classList.remove('hidden');
+                    if (termDisplay) termDisplay.textContent = query;
+                } else {
+                    noResultsRow.classList.add('hidden');
+                }
+            }
+
+            if (paginationBar) {
+                if (rows.length === 0) {
+                    paginationBar.classList.add('hidden');
+                } else {
+                    paginationBar.classList.remove('hidden');
+                    const summaryEl = document.getElementById('events-page-summary');
+                    const indicatorEl = document.getElementById('events-page-indicator');
+                    if (summaryEl) {
+                        summaryEl.textContent = total === 0
+                            ? 'Showing 0 of 0 events'
+                            : `Showing ${startIdx + 1}–${endIdx} of ${total.toLocaleString()} events`;
+                    }
+                    if (indicatorEl) {
+                        indicatorEl.textContent = `Page ${eventsCurrentPage} of ${eventsTotalPages}`;
+                    }
+                    const firstBtn = document.getElementById('events-first-btn');
+                    const prevBtn = document.getElementById('events-prev-btn');
+                    const nextBtn = document.getElementById('events-next-btn');
+                    const lastBtn = document.getElementById('events-last-btn');
+                    if (firstBtn) firstBtn.disabled = eventsCurrentPage <= 1;
+                    if (prevBtn) prevBtn.disabled = eventsCurrentPage <= 1;
+                    if (nextBtn) nextBtn.disabled = eventsCurrentPage >= eventsTotalPages;
+                    if (lastBtn) lastBtn.disabled = eventsCurrentPage >= eventsTotalPages;
+                }
+            }
+        }
+
+        function goEventsPage(page) {
+            eventsCurrentPage = Math.min(Math.max(1, page), eventsTotalPages);
+            renderEventsTable();
+        }
 
         if (searchInput) {
             searchInput.addEventListener('input', function() {
-                const query = this.value.trim().toLowerCase();
-                const rows = document.querySelectorAll('#events-tbody tr.event-row');
-                const noResultsRow = document.getElementById('no-search-results');
-                const termDisplay = document.getElementById('search-term-display');
+                eventsCurrentPage = 1;
+                renderEventsTable();
+            });
+        }
 
-                if (clearBtn) {
-                    if (query.length > 0) {
-                        clearBtn.classList.remove('hidden');
-                    } else {
-                        clearBtn.classList.add('hidden');
-                    }
-                }
-
-                let visibleCount = 0;
-                rows.forEach(row => {
-                    const name = row.getAttribute('data-name') || '';
-                    const uid = row.getAttribute('data-uid') || '';
-                    const server = row.getAttribute('data-server') || '';
-                    if (name.includes(query) || uid.includes(query) || server.includes(query)) {
-                        row.style.display = '';
-                        visibleCount++;
-                    } else {
-                        row.style.display = 'none';
-                    }
-                });
-
-                if (noResultsRow) {
-                    if (visibleCount === 0 && rows.length > 0) {
-                        noResultsRow.classList.remove('hidden');
-                        if (termDisplay) termDisplay.textContent = query;
-                    } else {
-                        noResultsRow.classList.add('hidden');
-                    }
-                }
+        if (eventsPageSizeSelect) {
+            eventsPageSizeSelect.addEventListener('change', function() {
+                eventsCurrentPage = 1;
+                renderEventsTable();
             });
         }
 
         if (clearBtn && searchInput) {
             clearBtn.addEventListener('click', function() {
                 searchInput.value = '';
-                searchInput.dispatchEvent(new Event('input'));
+                eventsCurrentPage = 1;
+                renderEventsTable();
                 searchInput.focus();
             });
         }
@@ -871,25 +979,103 @@
             });
 
             rows.forEach(row => tbody.appendChild(row));
+            eventsCurrentPage = 1;
+            renderEventsTable();
         }
 
-        // 5. Filter Feedback / Bug / Translation Report Rows
+        // 5. Filter + Pagination for Feedback / Bug / Translation Report Rows
+        const feedbackPageSizeSelect = document.getElementById('feedback-page-size');
+        let feedbackTypeFilter = 'all';
+        let feedbackCurrentPage = 1;
+        let feedbackTotalPages = 1;
+
+        function renderFeedbackTable() {
+            const rows = Array.from(document.querySelectorAll('tr.feedback-report-row'));
+            const noResultsRow = document.getElementById('feedback-no-results');
+            const paginationBar = document.getElementById('feedback-pagination');
+            const pageSize = feedbackPageSizeSelect ? (parseInt(feedbackPageSizeSelect.value, 10) || 10) : 10;
+
+            const matchingRows = rows.filter(row => {
+                const rowType = row.getAttribute('data-report-type') || 'translation';
+                return feedbackTypeFilter === 'all' || rowType === feedbackTypeFilter;
+            });
+
+            const total = matchingRows.length;
+            feedbackTotalPages = Math.max(1, Math.ceil(total / pageSize));
+            if (feedbackCurrentPage > feedbackTotalPages) feedbackCurrentPage = feedbackTotalPages;
+            if (feedbackCurrentPage < 1) feedbackCurrentPage = 1;
+
+            const startIdx = (feedbackCurrentPage - 1) * pageSize;
+            const endIdx = Math.min(startIdx + pageSize, total);
+            const visibleSet = new Set(matchingRows.slice(startIdx, endIdx));
+
+            rows.forEach(row => {
+                row.style.display = visibleSet.has(row) ? '' : 'none';
+            });
+
+            if (noResultsRow) {
+                if (total === 0 && rows.length > 0) {
+                    noResultsRow.classList.remove('hidden');
+                } else {
+                    noResultsRow.classList.add('hidden');
+                }
+            }
+
+            if (paginationBar) {
+                if (rows.length === 0) {
+                    paginationBar.classList.add('hidden');
+                } else {
+                    paginationBar.classList.remove('hidden');
+                    const summaryEl = document.getElementById('feedback-page-summary');
+                    const indicatorEl = document.getElementById('feedback-page-indicator');
+                    if (summaryEl) {
+                        summaryEl.textContent = total === 0
+                            ? 'Showing 0 of 0 reports'
+                            : `Showing ${startIdx + 1}–${endIdx} of ${total.toLocaleString()} reports`;
+                    }
+                    if (indicatorEl) {
+                        indicatorEl.textContent = `Page ${feedbackCurrentPage} of ${feedbackTotalPages}`;
+                    }
+                    const firstBtn = document.getElementById('feedback-first-btn');
+                    const prevBtn = document.getElementById('feedback-prev-btn');
+                    const nextBtn = document.getElementById('feedback-next-btn');
+                    const lastBtn = document.getElementById('feedback-last-btn');
+                    if (firstBtn) firstBtn.disabled = feedbackCurrentPage <= 1;
+                    if (prevBtn) prevBtn.disabled = feedbackCurrentPage <= 1;
+                    if (nextBtn) nextBtn.disabled = feedbackCurrentPage >= feedbackTotalPages;
+                    if (lastBtn) lastBtn.disabled = feedbackCurrentPage >= feedbackTotalPages;
+                }
+            }
+        }
+
+        function goFeedbackPage(page) {
+            feedbackCurrentPage = Math.min(Math.max(1, page), feedbackTotalPages);
+            renderFeedbackTable();
+        }
+
         function filterFeedbackRows(typeFilter, btnEl) {
+            feedbackTypeFilter = typeFilter || 'all';
+            feedbackCurrentPage = 1;
             document.querySelectorAll('.fb-filter-btn').forEach(btn => {
                 btn.className = 'fb-filter-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition-all text-gray-400 hover:text-gray-200';
             });
             if (btnEl) {
                 btnEl.className = 'fb-filter-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition-all bg-kvk-gold text-kvk-gray-900 shadow-sm';
             }
-            document.querySelectorAll('tr.feedback-report-row').forEach(row => {
-                const rowType = row.getAttribute('data-report-type') || 'translation';
-                if (typeFilter === 'all' || rowType === typeFilter) {
-                    row.style.display = '';
-                } else {
-                    row.style.display = 'none';
-                }
+            renderFeedbackTable();
+        }
+
+        if (feedbackPageSizeSelect) {
+            feedbackPageSizeSelect.addEventListener('change', function() {
+                feedbackCurrentPage = 1;
+                renderFeedbackTable();
             });
         }
+
+        document.addEventListener('DOMContentLoaded', function() {
+            renderEventsTable();
+            renderFeedbackTable();
+        });
     </script>
 </body>
 </html>

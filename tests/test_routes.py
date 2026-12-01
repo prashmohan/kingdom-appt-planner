@@ -2392,6 +2392,8 @@ def test_superadmin_template_rendering_empty(client, app):
     assert "event-search-input" in html
     assert "No kingdom events found in the selected time range" in html
     assert 'id="toast"' in html
+    assert 'id="events-pagination"' in html
+    assert 'id="feedback-pagination"' in html
 
 
 def test_superadmin_template_rendering_with_events_and_data(client, app, test_event):
