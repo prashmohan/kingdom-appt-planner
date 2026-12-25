@@ -140,6 +140,35 @@
             </div>
         </div>
 
+        <!-- Editable Player Form Instructions / Notice -->
+        <details class="bg-kvk-gray-800 border border-kvk-gray-700 rounded-xl shadow-md mb-6 group">
+            <summary class="px-4 py-3 cursor-pointer select-none flex items-center justify-between gap-2 text-sm font-bold text-gray-200 hover:text-kvk-gold transition-colors">
+                <span class="flex items-center gap-2">
+                    <span>📋</span>
+                    <span>{{ t('admin_event_notes_title') }}</span>
+                    {% if event.description %}
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-kvk-gold/20 text-kvk-gold border border-kvk-gold/40">{{ t('admin_event_notes_set') }}</span>
+                    {% endif %}
+                </span>
+                <span class="text-xs text-gray-400 group-open:rotate-180 transition-transform">▼</span>
+            </summary>
+            <div class="px-4 pb-4 pt-2 border-t border-kvk-gray-700">
+                <form action="{{ url_for('admin.update_description', event_uid=event.uid) }}" method="POST" class="space-y-3">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="secret" value="{{ secret }}">
+                    <textarea name="description" rows="3" maxlength="2000"
+                              placeholder="{{ t('index_description_placeholder') }}"
+                              class="w-full bg-kvk-gray-900 border border-kvk-gray-700 rounded-md text-sm text-gray-200 px-3 py-2 focus:border-kvk-gold focus:ring-1 focus:ring-kvk-gold">{{ event.description or '' }}</textarea>
+                    <div class="flex items-center justify-between gap-2">
+                        <p class="text-xs text-gray-500">{{ t('index_description_help') }}</p>
+                        <button type="submit" class="bg-kvk-gold text-kvk-gray-900 font-bold py-1.5 px-4 rounded-md text-xs hover:bg-amber-500 transition duration-300 flex-shrink-0">
+                            {{ t('admin_event_notes_save') }}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </details>
+
         <!-- Tab Buttons -->
         <div class="mb-4 border-b border-kvk-gray-700">
             <nav class="-mb-px flex gap-8" aria-label="Tabs">

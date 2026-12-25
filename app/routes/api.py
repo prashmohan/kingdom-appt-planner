@@ -107,8 +107,11 @@ def create_event():
         except ValueError:
             server_id = None
 
+    raw_description = (request.form.get("description") or "").strip()[:2000]
+    description = raw_description or None
+
     db.execute(
-        "INSERT INTO events (uid, name, active_days, admin_secret, slot_count, server_id) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO events (uid, name, active_days, admin_secret, slot_count, server_id, description) VALUES (?, ?, ?, ?, ?, ?, ?)",
         (
             uid,
             event_name,
@@ -116,6 +119,7 @@ def create_event():
             admin_secret,
             slot_count,
             server_id,
+            description,
         ),
     )
     db.commit()

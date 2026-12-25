@@ -3474,3 +3474,58 @@ def test_refresh_players_stops_on_rate_limit_without_holding_db_lock(client, app
             (uid,),
         ).fetchone()
         assert row[0] == "New_1001"
+
+
+def test_event_description_create_render_and_admin_update(client):
+    """Verify #27: optional event description/instructions persist, escape HTML, and can be edited/cleared by admin."""
+    # 1. Create event with initial description (including HTML tags to verify XSS auto-escaping)
+    resp = client.post(
+        "/create",
+        data={
+            "event_name": "Described KvK",
+            "description": "Soft deadline: Sun 18:00 UTC\nOpen Backpack -> Speedups <script>alert(1)</script>",
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code == 302
+    uid = resp.location.split("/success/")[1].split("?")[0]
+    secret = resp.location.split("secret=")[1]
+
+    # 2. Player form displays escaped instructions banner
+    pf_html = client.get(f"/event/{uid}").get_data(as_text=True)
+    assert "Instructions from Leadership" in pf_html
+    assert "Soft deadline: Sun 18:00 UTC" in pf_html
+    assert "<script>alert(1)</script>" not in pf_html
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in pf_html
+
+    # 3. Unauthorized admin update rejected (403)
+    unauth = client.post(
+        f"/admin/{uid}/update_description",
+        data={"secret": "wrong", "description": "Hacked"},
+    )
+    assert unauth.status_code == 403
+
+    # 4. Authorized admin updates description
+    upd = client.post(
+        f"/admin/{uid}/update_description",
+        data={
+            "secret": secret,
+            "description": "Updated deadline: Mon 00:00 UTC",
+        },
+        follow_redirects=True,
+    )
+    assert upd.status_code == 200
+    assert "Updated deadline: Mon 00:00 UTC" in upd.get_data(as_text=True)
+
+    pf_html2 = client.get(f"/event/{uid}").get_data(as_text=True)
+    assert "Updated deadline: Mon 00:00 UTC" in pf_html2
+
+    # 5. Admin clears description -> banner hidden on player form
+    clr = client.post(
+        f"/admin/{uid}/update_description",
+        data={"secret": secret, "description": "   "},
+        follow_redirects=True,
+    )
+    assert clr.status_code == 200
+    pf_html3 = client.get(f"/event/{uid}").get_data(as_text=True)
+    assert "Instructions from Leadership" not in pf_html3

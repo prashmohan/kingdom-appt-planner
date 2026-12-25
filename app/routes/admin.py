@@ -58,6 +58,7 @@ def admin_dashboard(event_uid):
         "name": event["name"],
         "active_days": active_days_config,
         "server_id": event["server_id"],
+        "description": dict(event).get("description"),
     }
 
     # 1. Group submissions by day_type
@@ -605,6 +606,30 @@ def refresh_players(event_uid):
             f"Refreshed player details for {refreshed_count} player(s).",
             "success",
         )
+    return redirect(
+        url_for("admin.admin_dashboard", event_uid=event_uid, secret=secret)
+    )
+
+
+@admin_bp.route("/<event_uid>/update_description", methods=["POST"])
+@require_admin
+def update_description(event_uid):
+    db = database.get_db()
+    secret = g.admin_secret
+
+    raw_description = (request.form.get("description") or "").strip()[:2000]
+    description = raw_description or None
+
+    audit_logger.info(
+        f"ADMIN: Updated player instructions for event {event_uid} (length={len(raw_description)})"
+    )
+
+    db.execute(
+        "UPDATE events SET description = ? WHERE uid = ?",
+        (description, event_uid),
+    )
+    db.commit()
+
     return redirect(
         url_for("admin.admin_dashboard", event_uid=event_uid, secret=secret)
     )

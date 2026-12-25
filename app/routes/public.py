@@ -166,6 +166,7 @@ def player_form(event_uid):
         "name": event["name"],
         "active_days": active_days_config,
         "server_id": event["server_id"],
+        "description": dict(event).get("description"),
         "slot_count": event["slot_count"] if event["slot_count"] is not None else 49,
         "created_at": event["created_at"],
     }
