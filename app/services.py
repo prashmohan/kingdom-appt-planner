@@ -5,6 +5,7 @@ import logging
 import sqlite3
 import threading
 import time
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import requests
@@ -16,23 +17,148 @@ from . import database
 from .utils import validate_safe_url
 
 PLAYER_CACHE_TTL_DAYS = 7
+MIGHTPULSE_DAILY_LIMIT = 5000
 _PLAYER_CACHE_TTL_SECONDS = PLAYER_CACHE_TTL_DAYS * 86400.0
 _PLAYER_CACHE_MAX_SIZE = 2000
+_NOT_FOUND_CACHE_TTL_SECONDS = 600.0  # 10 minutes
+_NOT_FOUND_CACHE_MAX_SIZE = 2000
 _DEFAULT_RATE_LIMIT_COOLDOWN = 60.0
 _DAILY_RATE_LIMIT_COOLDOWN = 3600.0
 _MAX_RATE_LIMIT_COOLDOWN = 3600.0
 _RATE_LIMIT_STATE_KEY = "mightpulse_rate_limited_until"
+_API_CALLS_KEY_PREFIX = "mightpulse_calls_"
+_CACHE_HITS_KEY_PREFIX = "mightpulse_cache_hits_"
+_RATE_LIMITS_KEY_PREFIX = "mightpulse_429_"
 
 _cache_lock = threading.Lock()
 _player_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+_not_found_cache: dict[str, float] = {}
 _rate_limited_until: float = 0.0  # Unix epoch timestamp
 
 
+def _utc_today_str() -> str:
+    """Return current UTC date formatted as YYYY-MM-DD."""
+    return datetime.now(UTC).strftime("%Y-%m-%d")
+
+
+def _increment_daily_counter(key_prefix: str) -> None:
+    """Atomically increment a UTC daily counter in shared SQLite app_state."""
+    if not has_app_context():
+        return
+    state_key = f"{key_prefix}{_utc_today_str()}"
+    try:
+        db = database.get_db()
+        db.execute(
+            """
+            INSERT INTO app_state (key, value) VALUES (?, '1')
+            ON CONFLICT(key) DO UPDATE SET
+                value = CAST(CAST(COALESCE(NULLIF(value, ''), '0') AS INTEGER) + 1 AS TEXT)
+            """,
+            (state_key,),
+        )
+        db.commit()
+    except sqlite3.OperationalError:
+        pass
+
+
+def get_mightpulse_daily_stats(
+    db: sqlite3.Connection, daily_limit: int = MIGHTPULSE_DAILY_LIMIT
+) -> dict[str, Any]:
+    """Return today's and recent 7-day MightPulse API usage and cache metrics."""
+    now_utc = datetime.now(UTC)
+    today_str = now_utc.strftime("%Y-%m-%d")
+    day_strings = [(now_utc - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(7)]
+
+    wanted_keys = []
+    for day_str in day_strings:
+        wanted_keys.extend(
+            [
+                f"{_API_CALLS_KEY_PREFIX}{day_str}",
+                f"{_CACHE_HITS_KEY_PREFIX}{day_str}",
+                f"{_RATE_LIMITS_KEY_PREFIX}{day_str}",
+            ]
+        )
+
+    counts: dict[str, int] = {}
+    try:
+        placeholders = ",".join("?" for _ in wanted_keys)
+        rows = db.execute(
+            f"SELECT key, value FROM app_state WHERE key IN ({placeholders})",
+            wanted_keys,
+        ).fetchall()
+        for row in rows:
+            try:
+                counts[row[0]] = int(row[1] or 0)
+            except (ValueError, TypeError):
+                counts[row[0]] = 0
+    except sqlite3.OperationalError:
+        counts = {}
+
+    try:
+        cached_row = db.execute("SELECT COUNT(*) FROM player_cache").fetchone()
+        cached_players_total = int(cached_row[0]) if cached_row else 0
+    except sqlite3.OperationalError:
+        cached_players_total = 0
+
+    recent_days = []
+    for day_str in day_strings:
+        api_calls = counts.get(f"{_API_CALLS_KEY_PREFIX}{day_str}", 0)
+        cache_hits = counts.get(f"{_CACHE_HITS_KEY_PREFIX}{day_str}", 0)
+        rate_limits = counts.get(f"{_RATE_LIMITS_KEY_PREFIX}{day_str}", 0)
+        recent_days.append(
+            {
+                "date": day_str,
+                "api_calls": api_calls,
+                "cache_hits": cache_hits,
+                "rate_limits": rate_limits,
+            }
+        )
+
+    today_entry = recent_days[0]
+    api_calls_today = today_entry["api_calls"]
+    cache_hits_today = today_entry["cache_hits"]
+    rate_limits_today = today_entry["rate_limits"]
+    total_lookups_today = api_calls_today + cache_hits_today
+    usage_pct = (
+        round(min(100.0, (api_calls_today / daily_limit) * 100.0), 1)
+        if daily_limit > 0
+        else 0.0
+    )
+    cache_hit_rate = (
+        round((cache_hits_today / total_lookups_today) * 100.0, 1)
+        if total_lookups_today > 0
+        else 0.0
+    )
+    cooldown_remaining = max(0, int(_get_rate_limit_until() - time.time()))
+
+    return {
+        "date_utc": today_str,
+        "api_calls_today": api_calls_today,
+        "cache_hits_today": cache_hits_today,
+        "rate_limits_today": rate_limits_today,
+        "daily_limit": daily_limit,
+        "usage_pct": usage_pct,
+        "cache_hit_rate": cache_hit_rate,
+        "cached_players_total": cached_players_total,
+        "is_rate_limited": cooldown_remaining > 0,
+        "cooldown_remaining_seconds": cooldown_remaining,
+        "recent_days": [
+            d
+            for d in recent_days
+            if d["date"] == today_str
+            or d["api_calls"] > 0
+            or d["cache_hits"] > 0
+            or d["rate_limits"] > 0
+        ],
+    }
+
+
 def clear_player_cache() -> None:
-    """Clear the in-memory player lookup cache and rate-limit cooldown."""
+    """Clear the in-memory player lookup cache, 404 cache, and rate-limit cooldown."""
     global _rate_limited_until
     with _cache_lock:
         _player_cache.clear()
+        _not_found_cache.clear()
         _rate_limited_until = 0.0
     if has_app_context():
         try:
@@ -140,6 +266,8 @@ def upsert_player_cache(
     """Store or refresh a player profile in the shared SQLite player_cache table."""
     if not player_id or not nickname:
         return
+    with _cache_lock:
+        _not_found_cache.pop(str(player_id).strip(), None)
     safe_avatar = validate_safe_url(avatar_url)
     clean_alliance = (alliance or "").strip()
     try:
@@ -199,20 +327,40 @@ def fetch_player_info(fid: str) -> dict | None:
             db = database.get_db()
             fresh = get_cached_player(db, fid_str, max_age_days=PLAYER_CACHE_TTL_DAYS)
             if fresh:
+                _increment_daily_counter(_CACHE_HITS_KEY_PREFIX)
                 return fresh
         except sqlite3.OperationalError as e:
             logging.getLogger("audit").debug(f"SQLite player cache read skipped: {e}")
 
+    mem_hit: dict[str, Any] | None = None
+    neg_hit = False
     with _cache_lock:
         cached = _player_cache.get(fid_str)
         if cached and now < cached[0]:
-            return dict(cached[1])
-        if cached:
-            _player_cache.pop(fid_str, None)
+            mem_hit = dict(cached[1])
+        else:
+            if cached:
+                _player_cache.pop(fid_str, None)
+            not_found_until = _not_found_cache.get(fid_str)
+            if not_found_until is not None:
+                if now < not_found_until:
+                    neg_hit = True
+                else:
+                    _not_found_cache.pop(fid_str, None)
+
+    if mem_hit is not None:
+        _increment_daily_counter(_CACHE_HITS_KEY_PREFIX)
+        return mem_hit
+    if neg_hit:
+        _increment_daily_counter(_CACHE_HITS_KEY_PREFIX)
+        return None
 
     # 2. If currently rate-limited, serve any historical cached record without hitting MightPulse
     if is_player_api_rate_limited():
-        return _lookup_fallback_cache(fid_str)
+        fallback = _lookup_fallback_cache(fid_str)
+        if fallback:
+            _increment_daily_counter(_CACHE_HITS_KEY_PREFIX)
+        return fallback
 
     # 3. Live lookup against MightPulse API
     base_url = (Config.MIGHTPULSE_BASE_URL or "https://api.mightpulse.com/v1").rstrip(
@@ -220,6 +368,7 @@ def fetch_player_info(fid: str) -> dict | None:
     )
     url = f"{base_url}/players/{fid_str}"
     headers = {"Authorization": f"Bearer {Config.MIGHTPULSE_API_KEY}"}
+    _increment_daily_counter(_API_CALLS_KEY_PREFIX)
 
     try:
         resp = requests.get(url, headers=headers, timeout=5)
@@ -254,6 +403,7 @@ def fetch_player_info(fid: str) -> dict | None:
                         time.time() + _PLAYER_CACHE_TTL_SECONDS,
                         result,
                     )
+                    _not_found_cache.pop(fid_str, None)
                 if has_app_context() and nickname:
                     try:
                         db = database.get_db()
@@ -270,11 +420,17 @@ def fetch_player_info(fid: str) -> dict | None:
                         pass
                 return dict(result)
         elif resp.status_code == 404:
+            with _cache_lock:
+                if len(_not_found_cache) >= _NOT_FOUND_CACHE_MAX_SIZE:
+                    oldest_key = next(iter(_not_found_cache))
+                    _not_found_cache.pop(oldest_key, None)
+                _not_found_cache[fid_str] = time.time() + _NOT_FOUND_CACHE_TTL_SECONDS
             logging.getLogger("audit").info(
                 f"MightPulse API: Player {fid_str} not found (404)."
             )
             return None
         elif resp.status_code == 429:
+            _increment_daily_counter(_RATE_LIMITS_KEY_PREFIX)
             retry_after = _DEFAULT_RATE_LIMIT_COOLDOWN
             try:
                 body = resp.json()

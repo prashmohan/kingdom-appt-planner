@@ -681,18 +681,21 @@
             const avatarPlaceholder = document.getElementById('avatar-placeholder');
             const avatarUrlInput = document.getElementById('avatar_url_input');
             let lastFetchedId = '';
+            let inFlightId = '';
 
             async function fetchPlayerDetails() {
                 const fid = idInput.value.trim();
                 if (!fid || !/^\d+$/.test(fid)) {
+                    lastFetchedId = '';
                     statusSpan.innerText = '';
                     avatarImg.classList.add('hidden');
                     if (avatarPlaceholder) avatarPlaceholder.classList.remove('hidden');
                     return;
                 }
 
-                if (fid === lastFetchedId) return;
+                if (fid === lastFetchedId || fid === inFlightId) return;
 
+                inFlightId = fid;
                 statusSpan.innerText = I18N_FORM.fetching;
                 statusSpan.className = 'ml-2 text-xs font-normal text-kvk-blue';
 
@@ -706,6 +709,9 @@
                         },
                         body: JSON.stringify({ fid })
                     });
+
+                    // Ignore stale response if the user edited the ID while the request was in flight
+                    if (idInput.value.trim() !== fid) return;
 
                     const data = await response.json();
 
@@ -731,11 +737,13 @@
                         statusSpan.innerText = I18N_FORM.found;
                         statusSpan.className = 'ml-2 text-xs font-normal text-green-400';
                     } else if (response.status === 503 || response.status === 429 || response.status >= 500) {
+                        lastFetchedId = fid;
                         statusSpan.innerText = I18N_FORM.lookupUnavailable;
                         statusSpan.className = 'ml-2 text-xs font-normal text-amber-400';
                         avatarImg.classList.add('hidden');
                         if (avatarPlaceholder) avatarPlaceholder.classList.remove('hidden');
                     } else {
+                        lastFetchedId = fid;
                         statusSpan.innerText = I18N_FORM.notFound;
                         statusSpan.className = 'ml-2 text-xs font-normal text-amber-400';
                         avatarImg.classList.add('hidden');
@@ -745,6 +753,10 @@
                     console.error('Player lookup error:', err);
                     statusSpan.innerText = I18N_FORM.lookupUnavailable;
                     statusSpan.className = 'ml-2 text-xs font-normal text-amber-400';
+                } finally {
+                    if (inFlightId === fid) {
+                        inFlightId = '';
+                    }
                 }
             }
 

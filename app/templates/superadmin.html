@@ -157,6 +157,70 @@
             </div>
         </section>
 
+        <!-- 1b. MightPulse API Quota & Player Cache Monitor -->
+        {% if api_stats %}
+        <section aria-label="MightPulse API Quota and Player Cache" class="bg-kvk-gray-800 border border-kvk-gray-700 rounded-xl p-5 shadow-lg">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div class="flex items-center gap-3">
+                    <div class="p-2 bg-cyan-500/10 text-cyan-400 rounded-lg border border-cyan-500/20">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                        </svg>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <h2 class="text-sm font-bold uppercase tracking-wider text-gray-200">MightPulse API Quota</h2>
+                            <span class="text-xs text-gray-400 font-mono">UTC {{ api_stats.date_utc }}</span>
+                            {% if api_stats.is_rate_limited %}
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-900/50 text-red-300 border border-red-700/60">
+                                Cooldown ({{ (api_stats.cooldown_remaining_seconds // 60) + 1 }}m left)
+                            </span>
+                            {% else %}
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-900/40 text-emerald-300 border border-emerald-700/50">
+                                Healthy
+                            </span>
+                            {% endif %}
+                        </div>
+                        <p class="text-xs text-gray-400 mt-0.5">
+                            Live calls today: <strong class="text-white">{{ "{:,}".format(api_stats.api_calls_today) }}</strong> / {{ "{:,}".format(api_stats.daily_limit) }} ({{ api_stats.usage_pct }}%)
+                            <span class="mx-1.5 text-gray-600">•</span>
+                            Cache hits: <strong class="text-emerald-400">{{ "{:,}".format(api_stats.cache_hits_today) }}</strong> ({{ api_stats.cache_hit_rate }}%)
+                            <span class="mx-1.5 text-gray-600">•</span>
+                            Cached players: <strong class="text-kvk-gold">{{ "{:,}".format(api_stats.cached_players_total) }}</strong>
+                            {% if api_stats.rate_limits_today > 0 %}
+                            <span class="mx-1.5 text-gray-600">•</span>
+                            <span class="text-red-400 font-semibold">429s today: {{ api_stats.rate_limits_today }}</span>
+                            {% endif %}
+                        </p>
+                    </div>
+                </div>
+                <div class="w-full md:w-64">
+                    <div class="flex justify-between text-[11px] font-semibold text-gray-400 mb-1">
+                        <span>Daily Quota Used</span>
+                        <span class="{% if api_stats.usage_pct >= 90 %}text-red-400{% elif api_stats.usage_pct >= 70 %}text-amber-400{% else %}text-cyan-400{% endif %}">{{ api_stats.usage_pct }}%</span>
+                    </div>
+                    <div class="w-full bg-kvk-gray-900 rounded-full h-2.5 overflow-hidden border border-kvk-gray-700">
+                        <div class="{% if api_stats.usage_pct >= 90 %}bg-red-500{% elif api_stats.usage_pct >= 70 %}bg-amber-400{% else %}bg-cyan-400{% endif %} h-2.5 rounded-full transition-all duration-500" style="width: {{ api_stats.usage_pct }}%;"></div>
+                    </div>
+                </div>
+            </div>
+            {% if api_stats.recent_days|length > 1 %}
+            <div class="mt-3 pt-3 border-t border-kvk-gray-700/60 flex items-center gap-2 flex-wrap text-xs">
+                <span class="text-gray-500 font-semibold uppercase tracking-wider text-[10px]">Recent UTC Days:</span>
+                {% for d in api_stats.recent_days %}
+                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-kvk-gray-900/80 border border-kvk-gray-700 text-gray-300 font-mono text-[11px]">
+                    <span class="text-gray-400">{{ d.date[5:] }}</span>
+                    <span class="text-cyan-400">{{ d.api_calls }} API</span>
+                    <span class="text-gray-600">/</span>
+                    <span class="text-emerald-400">{{ d.cache_hits }} cache</span>
+                    {% if d.rate_limits > 0 %}<span class="text-red-400">({{ d.rate_limits }}×429)</span>{% endif %}
+                </span>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </section>
+        {% endif %}
+
         <!-- 2. Analytics & Highlights Grid (3 Columns) -->
         <section aria-label="Platform Highlights and Distribution" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <!-- Card 1: Buff Demand Distribution -->

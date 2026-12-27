@@ -13,7 +13,7 @@ from flask import (
     url_for,
 )
 
-from .. import database
+from .. import database, services
 from ..auth import require_superadmin
 from ..logic import generate_slot_labels, get_superadmin_metrics
 
@@ -61,6 +61,7 @@ def superadmin():
         open_reports_count = sum(
             1 for r in translation_reports if r["status"] == "Open"
         )
+        api_stats = services.get_mightpulse_daily_stats(db)
         return render_template(
             "superadmin.html",
             metrics=metrics,
@@ -68,6 +69,7 @@ def superadmin():
             slot_labels=slot_labels,
             translation_reports=translation_reports,
             open_reports_count=open_reports_count,
+            api_stats=api_stats,
         )
 
     return "Forbidden", 403
