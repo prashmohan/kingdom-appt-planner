@@ -873,10 +873,6 @@ def test_error_routes(client, app):
     assert client.post("/admin/none/confirm", data={"secret": "any"}).status_code == 404
     assert client.post("/admin/none/unlock", data={"secret": "any"}).status_code == 404
     assert client.post("/admin/none/delete", data={"secret": "any"}).status_code == 404
-    assert (
-        client.post("/admin/none/refresh_players", data={"secret": "any"}).status_code
-        == 404
-    )
     assert client.post("/admin/none/unset", data={"secret": "any"}).status_code == 404
     assert (
         client.post("/admin/none/update_alliance", data={"secret": "any"}).status_code
@@ -2927,72 +2923,22 @@ def test_submit_with_avatar_url(client, app):
         assert row["alliance_name"] == "AVT"
 
 
-def test_refresh_players_route(client, app):
-    with app.app_context():
-        db = database.get_db()
-        db.execute(
-            "INSERT INTO events (uid, name, active_days, admin_secret) VALUES (?, ?, ?, ?)",
-            ("evt_refresh", "Refresh Test", '{"construction":true}', "good_secret"),
-        )
-        db.execute(
-            "INSERT INTO submissions (id, event_uid, day_type, player_name, player_id, alliance_name, resources, raw_data, feasible_slots, status, avatar_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                "evt_refresh_p1_construction",
-                "evt_refresh",
-                "construction",
-                "OldName",
-                "12345678",
-                "OLD",
-                10.0,
-                "{}",
-                "[0]",
-                "Pending",
-                None,
-            ),
-        )
-        db.commit()
+def test_refresh_players_removed(client, app):
+    """Verify bulk refresh_players route and dashboard button have been removed to conserve API quota."""
+    resp = client.post(
+        "/create", data={"event_name": "No Refresh"}, follow_redirects=False
+    )
+    uid = resp.location.split("/success/")[1].split("?")[0]
+    secret = resp.location.split("secret=")[1]
 
-    # 1. Non-existent event
     assert (
         client.post(
-            "/admin/no_event/refresh_players", data={"secret": "good_secret"}
+            f"/admin/{uid}/refresh_players", data={"secret": secret}
         ).status_code
         == 404
     )
-
-    # 2. Invalid secret
-    assert (
-        client.post(
-            "/admin/evt_refresh/refresh_players", data={"secret": "wrong_secret"}
-        ).status_code
-        == 403
-    )
-
-    # 3. Successful refresh
-    with patch("app.fetch_player_info") as mock_fetch:
-        mock_fetch.return_value = {
-            "nickname": "RefreshedName",
-            "avatar_url": "https://mightpulse.com/cdn/avatar/refreshed.png",
-            "alliance": "NEW",
-        }
-
-        resp = client.post(
-            "/admin/evt_refresh/refresh_players",
-            data={"secret": "good_secret"},
-            follow_redirects=True,
-        )
-        assert resp.status_code == 200
-
-        with app.app_context():
-            db = database.get_db()
-            db.row_factory = sqlite3.Row
-            row = db.execute(
-                "SELECT player_name, avatar_url FROM submissions WHERE event_uid = 'evt_refresh' AND player_id = '12345678'"
-            ).fetchone()
-            assert row["player_name"] == "RefreshedName"
-            assert (
-                row["avatar_url"] == "https://mightpulse.com/cdn/avatar/refreshed.png"
-            )
+    adm_html = client.get(f"/admin/{uid}?secret={secret}").get_data(as_text=True)
+    assert "refresh_players" not in adm_html
 
 
 def test_unset_assignment_malformed_input(client, app):
@@ -3425,55 +3371,85 @@ def test_admin_submissions_table_alliance_sort_and_filter_attributes(client):
     assert "getCellSearchText" in adm_html
 
 
-def test_refresh_players_stops_on_rate_limit_without_holding_db_lock(client, app):
-    """Verify refresh_players commits fetched players and stops cleanly when MightPulse returns 429."""
-    resp = client.post(
-        "/create", data={"event_name": "Rate Limit Refresh"}, follow_redirects=False
+def test_proxy_player_sqlite_cache_and_rate_limit_fallback(client, app):
+    """Verify 7-day SQLite player_cache, live refresh when stale, and permanent fallback on 429."""
+    from app import services
+
+    # 1. Submit a form -> populates SQLite player_cache
+    ev_resp = client.post(
+        "/create", data={"event_name": "Cache Test"}, follow_redirects=False
     )
-    uid = resp.location.split("/success/")[1].split("?")[0]
-    secret = resp.location.split("secret=")[1]
+    uid = ev_resp.location.split("/success/")[1].split("?")[0]
+    client.post(
+        f"/event/{uid}/submit",
+        data={
+            "player_id": "7770001",
+            "player_name": "SubmittedHero",
+            "alliance_name": "KVK",
+            "speedups-construction": "10",
+            "slots-construction": "[0]",
+        },
+    )
 
-    for pid in ("1001", "1002", "1003"):
-        client.post(
-            f"/event/{uid}/submit",
-            data={
-                "player_id": pid,
-                "player_name": f"Old_{pid}",
-                "alliance_name": "A",
-                "speedups-construction": "10",
-                "slots-construction": "[0]",
-            },
-        )
-
-    ok_resp = MagicMock()
-    ok_resp.status_code = 200
-    ok_resp.json.return_value = {
-        "ok": True,
-        "player": {"nick_name": "New_1001", "avatar_url": None, "alliance": None},
-    }
-    rl_resp = MagicMock()
-    rl_resp.status_code = 429
-    rl_resp.headers = {"Retry-After": "15"}
-
-    with patch("requests.get", side_effect=[ok_resp, rl_resp]) as mock_get:
-        res = client.post(
-            f"/admin/{uid}/refresh_players",
-            data={"secret": secret},
-            follow_redirects=True,
-        )
+    # 2. Lookup within 7 days hits SQLite player_cache with 0 external HTTP calls
+    services.clear_player_cache()
+    with patch("requests.get") as mock_get:
+        res = client.post("/api/proxy/player", json={"fid": "7770001"})
         assert res.status_code == 200
-        html = res.get_data(as_text=True)
-        assert "Paused early due to external API rate limits" in html
-        # Stopped after player 2 hit 429 instead of calling player 3
-        assert mock_get.call_count == 2
+        assert res.get_json()["nickname"] == "SubmittedHero"
+        assert res.get_json()["alliance"] == "KVK"
+        mock_get.assert_not_called()
 
+    # 3. Age cache row past 7 days -> tries MightPulse live first and refreshes cache
     with app.app_context():
         db = database.get_db()
-        row = db.execute(
-            "SELECT player_name FROM submissions WHERE event_uid = ? AND player_id = '1001'",
-            (uid,),
-        ).fetchone()
-        assert row[0] == "New_1001"
+        db.execute(
+            "UPDATE player_cache SET fetched_at = datetime('now', '-20 days') WHERE player_id = '7770001'"
+        )
+        db.commit()
+
+    services.clear_player_cache()
+    live_resp = MagicMock()
+    live_resp.status_code = 200
+    live_resp.json.return_value = {
+        "ok": True,
+        "player": {
+            "nick_name": "RenamedHero",
+            "avatar_url": "https://example.com/new.png",
+            "alliance": {"abbr": "NEW"},
+        },
+    }
+    with patch("requests.get", return_value=live_resp) as mock_get:
+        res2 = client.post("/api/proxy/player", json={"fid": "7770001"})
+        assert res2.status_code == 200
+        assert res2.get_json()["nickname"] == "RenamedHero"
+        assert mock_get.call_count == 1
+
+    # 4. Age cache row past 7 days again, then simulate MightPulse 429 rate_limited_day:
+    #    - Returning cached player falls back to SQLite cache (200)
+    #    - Unknown uncached player returns 503 (Lookup unavailable) without hitting API again
+    with app.app_context():
+        db = database.get_db()
+        db.execute(
+            "UPDATE player_cache SET fetched_at = datetime('now', '-30 days') WHERE player_id = '7770001'"
+        )
+        db.commit()
+
+    services.clear_player_cache()
+    rl_resp = MagicMock()
+    rl_resp.status_code = 429
+    rl_resp.headers = {"Retry-After": "3600"}
+    rl_resp.json.return_value = {"ok": False, "error": "rate_limited_day"}
+    with patch("requests.get", return_value=rl_resp) as mock_get:
+        res_fallback = client.post("/api/proxy/player", json={"fid": "7770001"})
+        assert res_fallback.status_code == 200
+        assert res_fallback.get_json()["nickname"] == "RenamedHero"
+        assert mock_get.call_count == 1
+
+        # Unknown player during cooldown gets 503 with 0 additional HTTP calls
+        res_unknown = client.post("/api/proxy/player", json={"fid": "9998887"})
+        assert res_unknown.status_code == 503
+        assert mock_get.call_count == 1
 
 
 def test_event_description_create_render_and_admin_update(client):

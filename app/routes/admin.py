@@ -19,9 +19,7 @@ from flask import (
     url_for,
 )
 
-import app
-
-from .. import database, logic, services
+from .. import database, logic
 from ..auth import require_admin
 from ..constants import compute_score
 from ..logic import (
@@ -554,58 +552,6 @@ def import_submissions(event_uid):
         "success",
     )
 
-    return redirect(
-        url_for("admin.admin_dashboard", event_uid=event_uid, secret=secret)
-    )
-
-
-@admin_bp.route("/<event_uid>/refresh_players", methods=["POST"])
-@require_admin
-def refresh_players(event_uid):
-    db = database.get_db()
-    secret = g.admin_secret
-
-    audit_logger.info(f"ADMIN: Refresh player data triggered for event {event_uid}")
-
-    players = db.execute(
-        "SELECT DISTINCT player_id FROM submissions WHERE event_uid = ?",
-        (event_uid,),
-    ).fetchall()
-    player_ids = [p["player_id"] for p in players]
-
-    # Fetch external API details BEFORE opening any SQLite write transaction so we
-    # never hold the database write lock across slow network calls.
-    updates: list[tuple[str, str | None, str, str]] = []
-    rate_limited = False
-    for fid in player_ids:
-        if services.is_player_api_rate_limited():
-            rate_limited = True
-            break
-        info = app.fetch_player_info(fid)
-        if info and info.get("nickname"):
-            updates.append((info["nickname"], info.get("avatar_url"), event_uid, fid))
-        if services.is_player_api_rate_limited():
-            rate_limited = True
-            break
-
-    if updates:
-        db.executemany(
-            "UPDATE submissions SET player_name = ?, avatar_url = ? WHERE event_uid = ? AND player_id = ?",
-            updates,
-        )
-        db.commit()
-
-    refreshed_count = len(updates)
-    if rate_limited:
-        flash(
-            f"Refreshed player details for {refreshed_count} player(s). Paused early due to external API rate limits — please try again in a minute.",
-            "error",
-        )
-    else:
-        flash(
-            f"Refreshed player details for {refreshed_count} player(s).",
-            "success",
-        )
     return redirect(
         url_for("admin.admin_dashboard", event_uid=event_uid, secret=secret)
     )

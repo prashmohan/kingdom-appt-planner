@@ -255,6 +255,52 @@ def init_db():
         "CREATE INDEX IF NOT EXISTS idx_report_comments_report_id ON report_comments(report_id, created_at)"
     )
 
+    # 6. Shared SQLite player lookup cache (7-day fresh TTL + permanent 429/outage fallback)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS player_cache (
+            player_id TEXT PRIMARY KEY,
+            nickname TEXT NOT NULL,
+            avatar_url TEXT,
+            alliance TEXT DEFAULT '',
+            fetched_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            source TEXT DEFAULT 'mightpulse'
+        )
+    """)
+
+    # Seed player_cache once from historical submissions if empty
+    has_cache = cursor.execute("SELECT 1 FROM player_cache LIMIT 1").fetchone()
+    if has_cache is None:
+        cursor.execute("PRAGMA table_info(submissions)")
+        sub_cols = {column[1] for column in cursor.fetchall()}
+        ts_expr = (
+            "COALESCE(s.timestamp, datetime('now', '-30 days'))"
+            if "timestamp" in sub_cols
+            else "datetime('now', '-30 days')"
+        )
+        avatar_expr = "s.avatar_url" if "avatar_url" in sub_cols else "NULL"
+        alliance_expr = (
+            "COALESCE(s.alliance_name, '')" if "alliance_name" in sub_cols else "''"
+        )
+        cursor.execute(f"""
+            INSERT OR IGNORE INTO player_cache (player_id, nickname, avatar_url, alliance, fetched_at, source)
+            SELECT s.player_id, s.player_name, {avatar_expr}, {alliance_expr}, {ts_expr}, 'submission'
+            FROM submissions s
+            INNER JOIN (
+                SELECT player_id, MAX(rowid) AS max_rowid
+                FROM submissions
+                WHERE player_id IS NOT NULL AND player_name IS NOT NULL AND TRIM(player_name) != ''
+                GROUP BY player_id
+            ) latest ON s.rowid = latest.max_rowid
+        """)
+
+    # 7. Shared key-value state table (e.g. cross-worker API rate-limit cooldown)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS app_state (
+            key TEXT PRIMARY KEY,
+            value TEXT
+        )
+    """)
+
     db.commit()
 
 

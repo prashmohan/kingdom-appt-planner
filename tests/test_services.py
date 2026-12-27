@@ -123,6 +123,7 @@ def test_fetch_player_info_caching_and_rate_limit():
         mock_429 = MagicMock()
         mock_429.status_code = 429
         mock_429.headers = {"Retry-After": "15"}
+        mock_429.json.return_value = {"ok": False, "error": "rate_limited"}
         mock_get.return_value = mock_429
 
         assert services.fetch_player_info("11111") is None

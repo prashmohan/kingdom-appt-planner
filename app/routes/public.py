@@ -28,6 +28,7 @@ from ..services import (
     create_or_replace_submission,
     delete_player_submissions_and_assignments,
     get_event_by_uid,
+    upsert_player_cache,
 )
 from ..utils import (
     parse_json_list,
@@ -351,6 +352,15 @@ def submit(event_uid):
             "UPDATE submissions SET backpack_url = ? WHERE event_uid = ? AND player_id = ?",
             (backpack_url, event_uid, player_id),
         )
+
+    upsert_player_cache(
+        db,
+        player_id=player_id,
+        nickname=player_name,
+        avatar_url=effective_avatar,
+        alliance=effective_alliance,
+        source="submission",
+    )
 
     db.commit()
 
