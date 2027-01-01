@@ -5,6 +5,7 @@ import logging
 import os
 import sqlite3
 import time
+import unicodedata
 
 import markdown
 from flask import (
@@ -211,6 +212,24 @@ def submit(event_uid):
 
     if not player_name:
         return "Invalid Player Name: Cannot be empty", 400
+    if len(player_id) > 19 or max(len(player_name), len(alliance_name)) > 64:
+        return "Invalid Player: ID over 19 digits or name over 64 characters", 400
+    if len(request.form.get("avatar_url", "")) > 2048:
+        return "Invalid Avatar URL: Over 2048 characters", 400
+    if any(unicodedata.category(c) == "Cc" for c in player_name + alliance_name):
+        return "Invalid Name: Control characters are not allowed", 400
+
+    slot_count = event["slot_count"] or 49
+    slots_by_day = {}
+    for day in DAY_FORM_CONFIG:
+        try:
+            slots = json.loads(request.form.get(f"slots-{day}") or "[]")
+        except (ValueError, RecursionError):
+            slots = None
+        ints = isinstance(slots, list) and all(type(s) is int for s in slots)
+        if not ints or len(set(slots) & set(range(slot_count))) != len(slots):
+            return f"Invalid Slots ({day})", 400
+        slots_by_day[day] = slots
 
     audit_logger.info(
         f"SUBMISSION: Player {player_name} ({player_id}) submitted resources for event {event_uid}"
@@ -304,7 +323,7 @@ def submit(event_uid):
     )
 
     for day_type, field_mapping in DAY_FORM_CONFIG.items():
-        feasible_slots = request.form.get(f"slots-{day_type}", "[]")
+        feasible_slots = json.dumps(slots_by_day[day_type])
         if feasible_slots == "[]":
             continue
 
